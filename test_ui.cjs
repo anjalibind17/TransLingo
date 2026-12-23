@@ -253,6 +253,44 @@ test('Hindi chat and list translate informal greetings without browser models', 
   assert.equal(doc.querySelector('.contact-preview').textContent,'दोपहर में मिलते हैं');
 });
 
+test('sent messages keep the original above a translation in my language',async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const me={id:'@me',username:'@me',name:'Me',lang:'hi',auto:1,original:0};
+  const peer={id:'@s',username:'@s',name:'S',lang:'hi'};
+  const messages=['hii','नमस्ते!','See you at noon','<unknown>','kaise ho'].map((text,i)=>({
+    id:i+1,text,ts:Date.now(),from:me.id,lang:'hi',receipt:2
+  }));
+  const data={version:1,me,contacts:[peer],requests:[],pending:[],conversations:{'@s':messages}};
+  window.fetch=async()=>({ok:true,status:200,json:async()=>structuredClone(data)});
+  window.Translator={availability:async()=> 'available',create:async()=>({
+    translate:async text=>text==='See you at noon'?'दोपहर में मिलते हैं':text
+  })};
+  const refresh=window.eval(fs.readFileSync('dist/app.js','utf8')+'\n;refresh');
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick();
+  const doc=window.document;
+  const sent=()=>doc.querySelectorAll('.outgoing .bubble');
+  assert.equal(sent()[0].firstChild.textContent,'hii');
+  assert.equal(sent()[0].querySelector('.sent-translation').textContent,'नमस्ते!');
+  assert.equal(sent()[1].textContent,'नमस्ते!');
+  assert.equal(sent()[2].querySelector('.sent-translation').textContent,'दोपहर में मिलते हैं');
+  assert.equal(sent()[3].textContent,'<unknown>');
+  assert.equal(sent()[4].querySelector('.sent-translation').textContent,'आप कैसे हैं?');
+  assert.equal(doc.querySelector('.receipt').title,'Seen');
+  assert.equal(doc.querySelector('.outgoing [data-original]'),null);
+  me.lang='es';
+  data.version++;
+  await refresh();await tick();
+  assert.equal(sent()[0].querySelector('.sent-translation').textContent,'¡Hola!');
+  me.auto=0;
+  data.version++;
+  await refresh();await tick();
+  assert.deepEqual([...sent()].map(b=>b.textContent),messages.map(m=>m.text));
+});
+
 test('post, view and delete a text story',async t=>{
   const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
     url:'http://127.0.0.1:8000/',runScripts:'outside-only'

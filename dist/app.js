@@ -77,6 +77,14 @@ function renderList(){let q=$('search').value.toLowerCase();let contacts=state.c
 function canTranslatePair(source,target){
  return 'Translator' in window && ![source,target].includes('hi-Latn');
 }
+// Hindi profiles can also type English. Known Hinglish phrases are resolved locally first.
+function browserSource(text,source,target){
+ if(source==='hi'&&target==='hi'&&/[a-z]/i.test(text)&&!/[\u0900-\u097f]/.test(text))return 'en';
+ return source;
+}
+function modelSource(source,target){
+ return source===target&&target==='hi'?'en':source;
+}
 function messagePreview(message){
  if(!message)return 'Start a conversation';
  const {text,from,lang}=message;
@@ -86,6 +94,7 @@ function messagePreview(message){
 function localTranslation(text,source,target){
  // Older messages can carry the sender's profile language instead of the typed language.
  const match=phraseIndex.get(phraseKey(text));
+ if(!match?.lang)source=browserSource(text,source,target);
  if((match?.lang||source)===target)return {text,status:'same'};
  if(match)return {text:match.row[codes.indexOf(target)],status:'demo'};
  return cache.get(JSON.stringify([text,source,target]));
@@ -94,6 +103,7 @@ const preparing=new Map();
 async function getTranslation(text,source,target){
  const local=localTranslation(text,source,target);
  if(local)return local;
+ source=browserSource(text,source,target);
  if(canTranslatePair(source,target)){
    const pair=source+':'+target;
    const options={sourceLanguage:source,targetLanguage:target};
@@ -120,14 +130,19 @@ async function getTranslation(text,source,target){
  return {text,status:'unavailable'};
 }
 function messageRow(m,result,showOriginal){let outgoing=m.from===viewerId(),p=outgoing?viewer():partner(),translation=result.status==='demo'||result.status==='browser',unavailable=result.status==='unavailable';let content=esc(result.text);
- if(translation){content+='<div class="translate-line">'+svg('language')+'<span>Translated from '+esc(languages[m.lang])+'</span><button type="button" data-original="'+esc(m.id)+'">'+(showOriginal?'Hide original':'View original')+'</button></div><div class="original" id="original-'+esc(m.id)+'" '+(showOriginal?'':'hidden')+'>'+esc(m.text)+'</div>'}
+ if(outgoing){
+   content=esc(m.text);
+   if(translation&&result.text.trim()&&result.text.trim()!==m.text.trim()){
+     content+='<div class="sent-translation" dir="auto" lang="'+esc(viewer().lang)+'">'+esc(result.text)+'</div>';
+   }
+ }else if(translation){content+='<div class="translate-line">'+svg('language')+'<span>Translated from '+esc(languages[m.lang])+'</span><button type="button" data-original="'+esc(m.id)+'">'+(showOriginal?'Hide original':'View original')+'</button></div><div class="original" id="original-'+esc(m.id)+'" '+(showOriginal?'':'hidden')+'>'+esc(m.text)+'</div>'}
  const status=['Sent','Delivered','Seen'][m.receipt||0];
  const ticks=outgoing?'<span class="receipt" aria-label="'+status+'" title="'+status+'">'+svg(m.receipt?'check':'single')+(m.receipt===2?'Seen':'')+'</span>':'';
  return '<div data-message="'+esc(m.id)+'" class="message-row '+(outgoing?'outgoing':'incoming')+'">'+(!outgoing?avatarHtml(p,'msg-avatar'):'')+'<div class="message-content"><div class="bubble" dir="auto"'+(unavailable?' title="Original message"':'')+'>'+content+'</div><div class="msg-meta"><time datetime="'+new Date(m.ts).toISOString()+'">'+esc(m.time)+'</time>'+ticks+'</div></div></div>';
 }
 async function renderMessages(){const count=++renderCounter, list=state.conversations[active]||[], target=viewer().lang,opts=settings();const container=$('messages');if(!list.length){container.innerHTML='<div class="empty-chat"><strong>Start a conversation</strong>Send a message to see it in the recipient’s language.</div>';return}
- const bottom=container.scrollHeight-container.scrollTop-container.clientHeight<100;let results=await Promise.all(list.map(m=>m.from===viewerId()||!opts.auto?{text:m.text,status:'same'}:getTranslation(m.text,m.lang,target)));if(count!==renderCounter)return;
- if(results.at(-1)?.status==='browser'){
+ const bottom=container.scrollHeight-container.scrollTop-container.clientHeight<100;let results=await Promise.all(list.map(m=>!opts.auto?{text:m.text,status:'same'}:getTranslation(m.text,m.lang,target)));if(count!==renderCounter)return;
+ if(list.at(-1).from!==viewerId()&&results.at(-1)?.status==='browser'){
    const contact=[...document.querySelectorAll('[data-contact]')].find(b=>b.dataset.contact===active);
    if(contact)contact.querySelector('.contact-preview').textContent=results.at(-1).text;
  }
@@ -183,7 +198,11 @@ window.addEventListener('resize',scheduleReceipts);
 document.addEventListener('visibilitychange',scheduleReceipts);
 function renderDetails(){const me=viewer(),other=partner(),opts=settings();setAvatar($('chat-avatar'),other);setAvatar($('detail-avatar'),other);setAvatar($('settings-button'),me);$('chat-name').textContent=other.name;$('detail-name').textContent=other.name;$('header-language-label').textContent=languages[me.lang];$('partner-lang-label').textContent=other.name.split(' ')[0]+"’s language";$('my-language').innerHTML=Object.entries(languages).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');$('partner-language').innerHTML=$('my-language').innerHTML;$('my-language').value=me.lang;$('partner-language').value=other.lang;
  for(let [id,enabled] of [['auto-toggle',opts.auto],['original-toggle',opts.original]]){$(id).classList.toggle('on',enabled);$(id).setAttribute('aria-checked',String(enabled))}
- const available=canTranslatePair(other.lang,me.lang);let translatorReady=translators.has(other.lang+':'+me.lang);$('enable-translator').hidden=!available||other.lang===me.lang||translatorReady;$('translation-mode').innerHTML=svg('info')+(translatorReady?'Browser translator ready for this language pair.':available?'Common phrases work now. Enable full browser translation if supported.':'Common phrase translation only on this browser.');
+ const source=modelSource(other.lang,me.lang);
+ const available=source!==me.lang&&canTranslatePair(source,me.lang);
+ const translatorReady=translators.has(source+':'+me.lang);
+ $('enable-translator').hidden=!available||translatorReady;
+ $('translation-mode').innerHTML=svg('info')+(translatorReady?'Browser translator ready for this language pair.':available?'Common phrases work now. Enable full browser translation if supported.':'Common phrase translation only on this browser.');
 
 }
 function renderPhrases(){let lang=viewer().lang;let list=[0,1,3,5].map(i=>phrases[i][codes.indexOf(lang)]);$('quick-phrases').innerHTML=list.map(p=>'<button type="button" class="phrase" data-text="'+esc(p)+'">'+esc(p)+'</button>').join('');$('quick-phrases').classList.toggle('hidden',!showPhrases);document.querySelectorAll('.phrase').forEach(b=>b.onclick=()=>{$('message-input').value=b.dataset.text;$('message-input').focus();resizeInput()})}
@@ -224,7 +243,7 @@ $('my-language').onchange=e=>save({lang:e.target.value});
 for(const [id,key] of [['auto-toggle','auto'],['original-toggle','original']]){
  $(id).onclick=()=>save({[key]:!viewer()[key]});
 }
-$('enable-translator').onclick=async()=>{const b=$('enable-translator'),source=partner().lang,target=viewer().lang;if(source===target||!canTranslatePair(source,target))return;b.disabled=true;b.textContent='Preparing translation…';try{const avail=await Translator.availability({sourceLanguage:source,targetLanguage:target});if(avail==='unavailable'){toast('This language pair is not available on your device.');return}const translator=await Translator.create({sourceLanguage:source,targetLanguage:target,monitor(m){m.addEventListener('downloadprogress',e=>{b.textContent='Downloading language model '+Math.round(e.loaded*100)+'%'})}});translators.set(source+':'+target,translator);renderAll();toast('Browser translation is ready')}catch(err){toast('Could not enable translation. Common phrases still work.')}finally{b.disabled=false;b.innerHTML=svg('language')+' Enable browser translation';renderDetails()}};
+$('enable-translator').onclick=async()=>{const b=$('enable-translator'),target=viewer().lang,source=modelSource(partner().lang,target);if(source===target||!canTranslatePair(source,target))return;b.disabled=true;b.textContent='Preparing translation…';try{const avail=await Translator.availability({sourceLanguage:source,targetLanguage:target});if(avail==='unavailable'){toast('This language pair is not available on your device.');return}const translator=await Translator.create({sourceLanguage:source,targetLanguage:target,monitor(m){m.addEventListener('downloadprogress',e=>{b.textContent='Downloading language model '+Math.round(e.loaded*100)+'%'})}});translators.set(source+':'+target,translator);renderAll();toast('Browser translation is ready')}catch(err){toast('Could not enable translation. Common phrases still work.')}finally{b.disabled=false;b.innerHTML=svg('language')+' Enable browser translation';renderDetails()}};
 function showDetails(){if(!active)return openSettings();let w=document.querySelector('.workspace');w.classList.remove('hide-details');w.classList.add('show-details')}
 function closeDetails(){let w=document.querySelector('.workspace');w.classList.add('hide-details');w.classList.remove('show-details')}
 ['header-language','nav-language'].forEach(id=>$(id).onclick=showDetails);$('close-details').onclick=closeDetails;

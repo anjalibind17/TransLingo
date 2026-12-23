@@ -28,6 +28,7 @@ dialog{border:1px solid #dce9ef;border-radius:17px;background:white;color:var(--
 
 .chat .msg-meta{margin-top:4px;gap:5px;color:#667e8c;font-size:11px}
 .outgoing .msg-meta{justify-content:flex-end}
+.sent-translation{margin-top:7px;padding-top:7px;border-top:1px solid #aed5e4;color:var(--blue-dark);line-height:1.55}
 .receipt{display:inline-flex;align-items:center;gap:3px;font-size:10px;line-height:1;color:var(--blue-dark)}
 .receipt svg{width:16px;height:16px;stroke-width:2}
 .receipt[aria-label="Seen"] svg{color:var(--blue)}
