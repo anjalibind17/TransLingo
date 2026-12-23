@@ -37,7 +37,23 @@ const phrases=[
  ['Thank you.','धन्यवाद।','Gracias.','Merci.','Danke.','Shukriya!',['thanks','shukriya','dhanyavad','dhanyawad','शुक्रिया']]
 ];
 const codes=['en','hi','es','fr','de','hi-Latn'];const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}]/gu,' ').replace(/\s+/g,' ').trim();
-function phraseTranslate(text,target){let n=norm(text);let p=phrases.find(row=>row.slice(0,codes.length).some(x=>norm(x)===n)||row[codes.length].some(x=>norm(x)===n));return p?p[codes.indexOf(target)]:null}
+// Match the whole message so "hi" never changes a longer word like "high".
+function phraseKey(text){
+ return norm(text)
+   .replace(/^(?:hi+|hey+|hel+o+)(?= |$)/,'hello')
+   .replace(/^(hello )?(?:how (?:r|are) (?:u|you)|hru)$/,(_,greeting)=>(greeting||'')+'how are you');
+}
+const phraseIndex=new Map();
+for(const row of phrases){
+ codes.forEach((lang,i)=>phraseIndex.set(phraseKey(row[i]),{row,lang}));
+ for(const alias of row[codes.length]){
+   const key=phraseKey(alias);
+   if(!phraseIndex.has(key))phraseIndex.set(key,{row});
+ }
+}
+function phraseTranslate(text,target){
+ return phraseIndex.get(phraseKey(text))?.row[codes.indexOf(target)]??null;
+}
 let state, active, filter='all', showPhrases=false, renderCounter=0;
 icons.single='<path d="m5 12 4 4L19 6"/>';
 const cache=new Map(), translators=new Map();
@@ -57,11 +73,52 @@ function selectContact(id,showList=false){
  workspace.classList.toggle('mobile-list',showList);
  renderAll();
 }
-function renderList(){let q=$('search').value.toLowerCase();let contacts=state.contacts.filter(c=>!c.cleared||c.id===active);contacts=contacts.filter(c=>c.name.toLowerCase().includes(q)||c.username.includes(q)||languages[c.lang].toLowerCase().includes(q));if(filter==='recent')contacts=contacts.filter(c=>(state.conversations[c.id]||[]).length).sort((a,b)=>(state.conversations[b.id]?.at(-1)?.ts||0)-(state.conversations[a.id]?.at(-1)?.ts||0));$('conversation-list').innerHTML=contacts.map(c=>{let m=state.conversations[c.id]?.at(-1), preview=m?.text||'Start a conversation';return '<button class="contact '+(c.id===active?'active':'')+'" data-contact="'+esc(c.id)+'">'+avatarHtml(c)+'<div class="contact-main"><span class="contact-name">'+esc(c.name)+'</span><span class="contact-preview">'+esc(preview)+'</span></div><div class="contact-end"><span class="contact-time">'+esc(m?.time||'New')+'</span><span class="lang-badge">'+esc(c.lang==='hi-Latn'?'HIN':c.lang.toUpperCase())+'</span></div></button>'}).join('')||'<p class="empty-state">No matching conversations.</p>';document.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>{selectContact(b.dataset.contact)})}
+function renderList(){let q=$('search').value.toLowerCase();let contacts=state.contacts.filter(c=>!c.cleared||c.id===active);contacts=contacts.filter(c=>c.name.toLowerCase().includes(q)||c.username.includes(q)||languages[c.lang].toLowerCase().includes(q));if(filter==='recent')contacts=contacts.filter(c=>(state.conversations[c.id]||[]).length).sort((a,b)=>(state.conversations[b.id]?.at(-1)?.ts||0)-(state.conversations[a.id]?.at(-1)?.ts||0));$('conversation-list').innerHTML=contacts.map(c=>{let m=state.conversations[c.id]?.at(-1), preview=messagePreview(m);return '<button class="contact '+(c.id===active?'active':'')+'" data-contact="'+esc(c.id)+'">'+avatarHtml(c)+'<div class="contact-main"><span class="contact-name">'+esc(c.name)+'</span><span class="contact-preview">'+esc(preview)+'</span></div><div class="contact-end"><span class="contact-time">'+esc(m?.time||'New')+'</span><span class="lang-badge">'+esc(c.lang==='hi-Latn'?'HIN':c.lang.toUpperCase())+'</span></div></button>'}).join('')||'<p class="empty-state">No matching conversations.</p>';document.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>{selectContact(b.dataset.contact)})}
 function canTranslatePair(source,target){
  return 'Translator' in window && ![source,target].includes('hi-Latn');
 }
-async function getTranslation(text,source,target){if(source===target)return {text,status:'same'};let key=JSON.stringify([text,source,target]);if(cache.has(key))return cache.get(key);let demo=phraseTranslate(text,target);if(demo){let result={text:demo,status:'demo'};cache.set(key,result);return result}try{if(canTranslatePair(source,target)){const pair=source+':'+target;let translator=translators.get(pair);if(!translator){const availability=await Translator.availability({sourceLanguage:source,targetLanguage:target});if(availability==='available'){translator=await Translator.create({sourceLanguage:source,targetLanguage:target});translators.set(pair,translator)}}if(translator){const result={text:await translator.translate(text),status:'browser'};cache.set(key,result);return result}}}catch(e){}return{text,status:'unavailable'}}
+function messagePreview(message){
+ if(!message)return 'Start a conversation';
+ const {text,from,lang}=message;
+ if(from===viewerId()||!settings().auto)return text;
+ return localTranslation(text,lang,viewer().lang)?.text??text;
+}
+function localTranslation(text,source,target){
+ // Older messages can carry the sender's profile language instead of the typed language.
+ const match=phraseIndex.get(phraseKey(text));
+ if((match?.lang||source)===target)return {text,status:'same'};
+ if(match)return {text:match.row[codes.indexOf(target)],status:'demo'};
+ return cache.get(JSON.stringify([text,source,target]));
+}
+const preparing=new Map();
+async function getTranslation(text,source,target){
+ const local=localTranslation(text,source,target);
+ if(local)return local;
+ if(canTranslatePair(source,target)){
+   const pair=source+':'+target;
+   const options={sourceLanguage:source,targetLanguage:target};
+   try{
+     if(!translators.has(pair)){
+       if(!preparing.has(pair)){
+         const ready=Translator.availability(options).then(async status=>{
+           if(status==='available')translators.set(pair,await Translator.create(options));
+         });
+         preparing.set(pair,ready.finally(()=>preparing.delete(pair)));
+       }
+       await preparing.get(pair);
+     }
+     const translator=translators.get(pair);
+     if(translator){
+       const result={text:await translator.translate(text),status:'browser'};
+       cache.set(JSON.stringify([text,source,target]),result);
+       return result;
+     }
+   }catch{
+     // Leave the original available when a model cannot load.
+   }
+ }
+ return {text,status:'unavailable'};
+}
 function messageRow(m,result,showOriginal){let outgoing=m.from===viewerId(),p=outgoing?viewer():partner(),translation=result.status==='demo'||result.status==='browser',unavailable=result.status==='unavailable';let content=esc(result.text);
  if(translation){content+='<div class="translate-line">'+svg('language')+'<span>Translated from '+esc(languages[m.lang])+'</span><button type="button" data-original="'+esc(m.id)+'">'+(showOriginal?'Hide original':'View original')+'</button></div><div class="original" id="original-'+esc(m.id)+'" '+(showOriginal?'':'hidden')+'>'+esc(m.text)+'</div>'}
  const status=['Sent','Delivered','Seen'][m.receipt||0];
@@ -70,6 +127,10 @@ function messageRow(m,result,showOriginal){let outgoing=m.from===viewerId(),p=ou
 }
 async function renderMessages(){const count=++renderCounter, list=state.conversations[active]||[], target=viewer().lang,opts=settings();const container=$('messages');if(!list.length){container.innerHTML='<div class="empty-chat"><strong>Start a conversation</strong>Send a message to see it in the recipient’s language.</div>';return}
  const bottom=container.scrollHeight-container.scrollTop-container.clientHeight<100;let results=await Promise.all(list.map(m=>m.from===viewerId()||!opts.auto?{text:m.text,status:'same'}:getTranslation(m.text,m.lang,target)));if(count!==renderCounter)return;
+ if(results.at(-1)?.status==='browser'){
+   const contact=[...document.querySelectorAll('[data-contact]')].find(b=>b.dataset.contact===active);
+   if(contact)contact.querySelector('.contact-preview').textContent=results.at(-1).text;
+ }
  container.innerHTML=list.map((m,i)=>(m.day!==list[i-1]?.day?'<div class="day">'+esc(m.day)+'</div>':'')+messageRow(m,results[i],opts.original)).join('');
  container.querySelectorAll('[data-original]').forEach(b=>b.onclick=()=>{let original=$('original-'+b.dataset.original);original.hidden=!original.hidden;b.textContent=original.hidden?'View original':'Hide original'});
  if(bottom)container.scrollTop=container.scrollHeight;
@@ -137,7 +198,10 @@ function renderAll(){
  if(active){renderDetails();renderPhrases();renderMessages()}
  else {renderCounter++;workspace.classList.add('mobile-list');closeDetails()}
 }
-function detect(text,selected){if(/[\u0900-\u097f]/.test(text))return 'hi';let n=norm(text);let row=phrases.find(p=>p.slice(0,codes.length).some(x=>norm(x)===n));if(row){let code=codes[row.slice(0,codes.length).findIndex(x=>norm(x)===n)];if(code)return code}return selected}
+function detect(text,selected){
+ if(/[\u0900-\u097f]/.test(text))return 'hi';
+ return phraseIndex.get(phraseKey(text))?.lang||selected;
+}
 async function send(){
  const input=$('message-input'),value=input.value.trim(),cid=active;
  if(!value||!cid||$('send-button').disabled)return;

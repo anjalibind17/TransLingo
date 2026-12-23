@@ -2,6 +2,7 @@ __pycache__/
 *.sqlite3*
 node_modules/
 smtp.toml
+smtp.toml.*
 TransLingo-beta.zip
 .env
 .env.*

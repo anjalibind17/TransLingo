@@ -209,6 +209,50 @@ test('registration, invitations, translated messages and replies', async t => {
   assert.equal(doc.querySelector('.outgoing time').textContent,new window.Date(1700000000000).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}));
 });
 
+test('Hindi chat and list translate informal greetings without browser models', async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const peer={id:'@a',username:'@a',name:'A',lang:'en'};
+  const texts=['Hiiii!!','Hey','hi, how r u?', 'high','hii'];
+  const messages=texts.map((text,id)=>({id:id+1,from:peer.id,text,ts:Date.now(),lang:id===0?'hi':'en'}));
+  const data={version:1,me:{id:'@me',username:'@me',name:'Me',lang:'hi',auto:1,original:0},
+    contacts:[peer],requests:[],pending:[],conversations:{'@a':messages}};
+  window.fetch=async()=>({ok:true,status:200,json:async()=>structuredClone(data)});
+  const {detect,refresh}=window.eval(fs.readFileSync('dist/app.js','utf8')+'\n;({detect,refresh})');
+  await new Promise(resolve=>setImmediate(resolve));
+  const doc=window.document;
+  const bubbles=()=>[...doc.querySelectorAll('.incoming .bubble')].map(el=>el.firstChild.textContent);
+  assert.deepEqual(bubbles(),['नमस्ते!','नमस्ते!','नमस्ते! आप कैसे हैं?','high','नमस्ते!']);
+  assert.equal(doc.querySelector('.contact-preview').textContent,'नमस्ते!');
+  assert.equal(doc.getElementById('original-5').textContent,'hii');
+  assert.equal(detect('Hii!!','hi'),'en');
+  data.me.auto=0;
+  data.version++;
+  await refresh();
+  assert.deepEqual(bubbles(),texts);
+  assert.equal(doc.querySelector('.contact-preview').textContent,'hii');
+  let created=0;
+  window.Translator={
+    availability:async()=> 'available',
+    create:async options=>{
+      created++;
+      assert.equal(options.sourceLanguage,'en');
+      assert.equal(options.targetLanguage,'hi');
+      return {translate:async text=>text==='See you at noon'?'दोपहर में मिलते हैं':'ऊँचा'};
+    }
+  };
+  data.me.auto=1;
+  data.version++;
+  messages.push({...messages.at(-1),id:6,text:'See you at noon'});
+  await refresh();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(created,1);
+  assert.equal(bubbles().at(-1),'दोपहर में मिलते हैं');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'दोपहर में मिलते हैं');
+});
+
 test('post, view and delete a text story',async t=>{
   const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
     url:'http://127.0.0.1:8000/',runScripts:'outside-only'
