@@ -18,8 +18,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
+LANGUAGES = frozenset(json.loads((ROOT / "dist/languages.json").read_text(encoding="utf-8"))) | {"hi-Latn"}
 STATIC = {"index.html": "text/html", "app.js": "text/javascript", "stories.js": "text/javascript",
-          "translate.js": "text/javascript", "styles.css": "text/css"}
+          "translate.js": "text/javascript", "styles.css": "text/css", "languages.json": "application/json"}
 CONNECT_POLICY = "connect-src 'self' https://translate.googleapis.com; "
 TTL = 7 * 86400
 auth_lock = threading.Lock()
@@ -39,7 +40,7 @@ def field(data, key, limit=35):
 
 def language(data):
     lang = field(data, "lang")
-    if lang not in ("hi", "hi-Latn", "en", "es", "fr", "de"):
+    if lang not in LANGUAGES:
         raise Error(400, "Invalid language")
     return lang
 
@@ -294,6 +295,7 @@ def snapshot(db, uid, version):
                 SELECT uid,allowed FROM translation_consent
                 WHERE (uid=? AND peer=?) OR (uid=? AND peer=?)""", (uid, user["id"], user["id"], uid)))
             user["translationConsent"] = decisions.get(uid)
+            user["translationRequested"] = decisions.get(user["id"]) == 1
             user["onlineTranslation"] = decisions.get(uid) == decisions.get(user["id"]) == 1
             result["contacts"].append(user)
             result["conversations"][user["id"]] = [dict(m) for m in db.execute("""

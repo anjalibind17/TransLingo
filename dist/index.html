@@ -15,7 +15,7 @@
       <div class="intro">
         <div class="intro-label"><span data-icon="globe"></span> Multilingual messaging</div>
         <h1>Your words.<br><em>Their language.</em></h1>
-        <p>Write in your language. Friends can read in theirs. Chat across six language options and share moments with stories that last 24 hours.</p>
+        <p>Write in your language. Friends can read in theirs. Choose from 250 language options for online translation and share stories that last 24 hours.</p>
         <div class="intro-actions"><a class="join-link" href="#sign-up">Create an account <span data-icon="back"></span></a><button id="try-demo">Try the demo</button></div>
       </div>
       <section id="preview" aria-label="Interactive preview" tabindex="-1">
@@ -55,7 +55,7 @@
     <div id="auth-card" class="login-card modal-content" hidden>
       <a href="#" class="guest-back"><span data-icon="back"></span>Home</a>
       <h1 id="heading">Sign in</h1>
-      <p id="auth-intro">Chat across six language options with automatic translation for supported messages.</p>
+      <p id="auth-intro">Chat in your preferred language.</p>
       <form id="auth">
         <div id="account-fields">
         <div id="email-fields">
@@ -108,13 +108,15 @@
     </aside>
     <section class="chat" id="chat" aria-label="Conversation">
       <header class="chat-header"><button class="icon-btn mobile-back" id="mobile-back" aria-label="Back"><span data-icon="back"></span></button><div class="avatar header-avatar" id="chat-avatar"></div><div class="person-title"><h2 id="chat-name"></h2></div><button class="outline-btn language-select-header" id="header-language"><span data-icon="language"></span><span id="header-language-label">Hindi</span><span data-icon="chevron"></span></button></header>
-      <button id="translate-prompt" hidden>Translate more messages with Google · Review</button>
+      <button id="translate-prompt" hidden aria-haspopup="dialog">Set up Google translation</button>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div class="composer-wrap"><div id="quick-phrases" class="quick-phrases"></div><form id="composer" class="composer"><button type="button" id="phrase-toggle" class="icon-btn" aria-label="Suggested phrases" title="Suggested phrases"><span data-icon="spark"></span></button><textarea id="message-input" rows="1" placeholder="Type a message…" aria-label="Your message" maxlength="2000"></textarea><button class="send" type="submit" id="send-button" aria-label="Send message"><span data-icon="send"></span></button></form></div>
     </section>
     <aside class="details" id="details"><div class="details-heading"><h2>Translation settings</h2><button class="icon-btn" id="close-details" title="Close details" aria-label="Close details"><span data-icon="close"></span></button></div>
       <div class="detail-profile"><div class="avatar detail-avatar" id="detail-avatar"></div><h3 id="detail-name"></h3></div>
-      <div class="details-section"><h3>Conversation languages</h3><label>My language</label><div class="select-field"><span data-icon="globe"></span><select id="my-language" aria-label="My language"></select></div><div class="center-swap"><span data-icon="swap"></span></div><label id="partner-lang-label">Partner's language</label><div class="select-field"><span data-icon="globe"></span><select id="partner-language" disabled aria-label="Partner language"></select></div></div>
+      <div class="details-section"><h3>Conversation languages</h3><label for="my-language">My language</label>
+        <input id="language-search" type="search" placeholder="Find a language" aria-label="Find a language" autocomplete="off">
+        <div class="select-field"><span data-icon="globe"></span><select id="my-language" aria-label="My language"></select></div><div class="center-swap"><span data-icon="swap"></span></div><label id="partner-lang-label">Partner's language</label><div class="select-field"><span data-icon="globe"></span><select id="partner-language" disabled aria-label="Partner language"></select></div></div>
       <p class="translation-note">Messages you send and receive appear in your language. Your contact chooses their own.</p>
       <button class="secondary-btn" id="online-translation">Online translation</button>
       <button class="secondary-btn" id="block">Block contact</button>

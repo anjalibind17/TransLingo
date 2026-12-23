@@ -133,12 +133,16 @@ class ChatTest(unittest.TestCase):
         post("alice","translation-consent",contact="bob",allow=True)
         one = post("alice","state")
         self.assertFalse(one["contacts"][0]["onlineTranslation"])
+        self.assertTrue(post("bob","state")["contacts"][0]["translationRequested"])
         post("bob","translation-consent",contact="alice",allow=True)
         both = post("alice","state",version=one["version"])
         self.assertTrue(both["contacts"][0]["onlineTranslation"])
         self.assertTrue(post("bob","state")["contacts"][0]["onlineTranslation"])
         post("alice","translation-consent",contact="bob",allow=False)
         self.assertFalse(post("bob","state")["contacts"][0]["onlineTranslation"])
+        post("bob","profile",name="Bob",lang="ja",auto=True,original=False)
+        self.assertEqual(post("bob","state")["me"]["lang"],"ja")
+        post("bob","profile",400,name="Bob",lang="invalid",auto=True,original=False)
 
     def test_stories(self):
         post=self.post

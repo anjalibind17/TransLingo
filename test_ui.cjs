@@ -2,7 +2,10 @@ const { JSDOM } = require('jsdom');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
-const appSource=['translate','app'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const catalog=JSON.parse(fs.readFileSync('dist/languages.json','utf8'));
+const appSource=`const appFetch=window.fetch;
+window.fetch=(url,opts)=>url==='/languages.json'?Promise.resolve({ok:true,json:async()=>(${JSON.stringify(catalog)})}):appFetch(url,opts);
+`+['translate','app'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 
 test('registration, invitations, translated messages and replies', async t => {
   const { window } = new JSDOM(fs.readFileSync('dist/index.html','utf8'), {
@@ -355,6 +358,63 @@ test('online mode detects arbitrary text only after mutual consent, and stops af
   state.version++;
   await refresh();await tick();
   assert.equal(calls.length,1);
+});
+
+test('language search, consent prompt, and automatic translation across new language pairs',async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const me={id:'@me',username:'@me',name:'Me',lang:'en'};
+  const peer={id:'@s',username:'@s',name:'S',lang:'ja',translationConsent:null,onlineTranslation:false};
+  const list=[{id:1,from:me.id,text:'Please save a seat near the window',lang:'ja',ts:Date.now()}];
+  const state={version:1,me,contacts:[peer],requests:[],pending:[],conversations:{'@s':list}};
+  const calls=[];
+  const reply=data=>({ok:true,status:200,json:async()=>structuredClone(data)});
+  window.fetch=async(url,options)=>{
+    if(url==='/api/state')return reply(state);
+    if(url==='/api/profile'){
+      me.lang=JSON.parse(options.body).lang;
+      state.version++;
+      return reply({});
+    }
+    if(url==='/api/translation-consent'){
+      peer.translationConsent=1;
+      peer.onlineTranslation=true;
+      state.version++;
+      return reply({});
+    }
+    calls.push(url);
+    if(calls.length===1)return {ok:false,status:503};
+    if(url.endsWith('tl=ja'))return reply([[['窓側の席を取っておいてください。']],null,'en']);
+    return reply([[['खिड़की के पास सीट रखना।'],[null,null,'khidki ke paas seat rakhna.']],null,'en']);
+  };
+  const doc=window.document,el=id=>doc.getElementById(id);
+  el('modal').showModal=function(){this.open=true};
+  el('modal').close=function(){this.open=false};
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  window.eval(appSource);
+  await tick();
+  assert.equal(el('my-language').options.length,250);
+  el('language-search').value='Japanese';
+  el('language-search').oninput();
+  assert.equal(el('my-language').options.length,2);
+  el('my-language').value='ja';
+  el('my-language').dispatchEvent(new window.Event('change'));
+  await tick();
+  assert.equal(calls.length,0);
+  assert.equal(el('modal').open,true);
+  el('allow-translation').click();
+  await tick();
+  assert.match(calls[0],/sl=auto&tl=ja/);
+  doc.querySelector('.translation-action').click();
+  await tick();
+  assert.equal(doc.querySelector('.bubble').textContent,'窓側の席を取っておいてください。');
+  el('my-language').value='hi-Latn';
+  el('my-language').dispatchEvent(new window.Event('change'));
+  await tick();
+  assert.equal(doc.querySelector('.bubble').textContent,'khidki ke paas seat rakhna.');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'khidki ke paas seat rakhna.');
 });
 
 test('online translation cancels outstanding and queued work when permission is withdrawn',async t=>{

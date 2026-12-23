@@ -83,5 +83,9 @@ function createOnlineTranslator(){
    const chat=chats.get(id);
    return chat?.target===target?chat.memo.get(text)?.value:null;
  }
- return {sync,revoke,lookup,peek};
+ function retry(id,text){
+   const memo=chats.get(id)?.memo;
+   if(memo?.get(text)?.until<Infinity)memo.delete(text);
+ }
+ return {sync,revoke,lookup,peek,retry};
 }

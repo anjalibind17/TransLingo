@@ -252,3 +252,7 @@ dialog{border:1px solid #dce9ef;border-radius:17px;background:white;color:var(--
 #translate-prompt{background:var(--pale);color:var(--blue-dark);font-weight:650;padding:11px;font-size:13px;flex:none}
 #translate-prompt:hover{background:#d3edf6}
 #online-translation,#local-only{margin-top:12px}
+#language-search{width:100%;min-width:0;margin:7px 0;padding:10px;border-radius:9px;border:1px solid #cbdce4;color:var(--ink);font-size:16px}
+#header-language-label{max-width:clamp(65px,12vw,170px);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.translation-action{display:block;font-style:normal;color:var(--blue-dark);padding:6px 0;font-weight:650;font-size:13px;text-decoration:underline}
+#translate-prompt{overflow-wrap:anywhere}
