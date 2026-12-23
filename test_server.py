@@ -120,6 +120,26 @@ class ChatTest(unittest.TestCase):
         post("a", "login", 401, **creds)
         post("a", "login", **new)
 
+    def test_translation_consent(self):
+        post = self.post
+        for name in ("alice", "bob"):
+            post(name,"register",username=name,name=name,password="temporary-test",lang="hi")
+        post("alice","invite",contact="bob")
+        post("alice","translation-consent",403,contact="bob",allow=True)
+        post("bob","accept",contact="alice")
+        first = post("alice","state")
+        self.assertIsNone(first["contacts"][0]["translationConsent"])
+        post("alice","translation-consent",400,contact="bob",allow="yes")
+        post("alice","translation-consent",contact="bob",allow=True)
+        one = post("alice","state")
+        self.assertFalse(one["contacts"][0]["onlineTranslation"])
+        post("bob","translation-consent",contact="alice",allow=True)
+        both = post("alice","state",version=one["version"])
+        self.assertTrue(both["contacts"][0]["onlineTranslation"])
+        self.assertTrue(post("bob","state")["contacts"][0]["onlineTranslation"])
+        post("alice","translation-consent",contact="bob",allow=False)
+        self.assertFalse(post("bob","state")["contacts"][0]["onlineTranslation"])
+
     def test_stories(self):
         post=self.post
         post("guest","story-list",401)

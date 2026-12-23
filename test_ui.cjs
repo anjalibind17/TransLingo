@@ -2,6 +2,7 @@ const { JSDOM } = require('jsdom');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
+const appSource=['translate','app'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 
 test('registration, invitations, translated messages and replies', async t => {
   const { window } = new JSDOM(fs.readFileSync('dist/index.html','utf8'), {
@@ -53,7 +54,7 @@ test('registration, invitations, translated messages and replies', async t => {
     }
     return {ok:!!data,status:data?200:401,json:async()=>structuredClone(data||{})};
   };
-  const {phraseTranslate,detect}=window.eval(fs.readFileSync('dist/app.js','utf8')+'\n;({phraseTranslate,detect})');
+  const {phraseTranslate,detect}=window.eval(appSource+'\n;({phraseTranslate,detect})');
   await tick();
   assert.equal(el('welcome').hidden,false);
   assert.equal(el('auth-card').hidden,true);
@@ -220,7 +221,7 @@ test('Hindi chat and list translate informal greetings without browser models', 
   const data={version:1,me:{id:'@me',username:'@me',name:'Me',lang:'hi',auto:1,original:0},
     contacts:[peer],requests:[],pending:[],conversations:{'@a':messages}};
   window.fetch=async()=>({ok:true,status:200,json:async()=>structuredClone(data)});
-  const {detect,refresh}=window.eval(fs.readFileSync('dist/app.js','utf8')+'\n;({detect,refresh})');
+  const {detect,refresh}=window.eval(appSource+'\n;({detect,refresh})');
   await new Promise(resolve=>setImmediate(resolve));
   const doc=window.document;
   const bubbles=()=>[...doc.querySelectorAll('.incoming .bubble')].map(el=>el.firstChild.textContent);
@@ -268,7 +269,7 @@ test('each account sees only its chosen language in bubbles and previews',async 
   window.Translator={availability:async()=> 'available',create:async()=>({
     translate:async text=>text==='See you at noon'?'दोपहर में मिलते हैं':text
   })};
-  const refresh=window.eval(fs.readFileSync('dist/app.js','utf8')+'\n;refresh');
+  const refresh=window.eval(appSource+'\n;refresh');
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   await tick();
   const doc=window.document;
@@ -304,6 +305,75 @@ test('each account sees only its chosen language in bubbles and previews',async 
   assert.equal(example.text,'kya kr rhi ho');
 });
 
+test('online mode detects arbitrary text only after mutual consent, and stops after withdrawal',async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const me={id:'@me',username:'@me',name:'Me',lang:'es'};
+  const peer={id:'@s',username:'@s',name:'S',lang:'es',translationConsent:null,onlineTranslation:false};
+  const text='kal library mein meri blue bottle le aana';
+  const list=[{id:1,from:peer.id,text,lang:'es',ts:Date.now()}];
+  const state={version:1,me,contacts:[peer],requests:[],pending:[],conversations:{'@s':list}};
+  const calls=[];
+  const reply=data=>({ok:true,status:200,json:async()=>structuredClone(data)});
+  window.fetch=async(url,options)=>{
+    if(url==='/api/state')return reply(state);
+    if(url==='/api/translation-consent'){
+      peer.translationConsent=Number(JSON.parse(options.body).allow);
+      peer.onlineTranslation=false;
+      state.version++;
+      return reply({});
+    }
+    calls.push({url,options});
+    return reply([[['Trae mi botella azul mañana.',text]],null,'hi']);
+  };
+  const doc=window.document,el=id=>doc.getElementById(id);
+  el('modal').showModal=function(){this.open=true};
+  el('modal').close=function(){this.open=false};
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const refresh=window.eval(appSource+'\n;refresh');
+  await tick();
+  el('translate-prompt').click();
+  el('allow-translation').click();
+  await tick();
+  assert.equal(calls.length,0);
+  peer.onlineTranslation=true;
+  state.version++;
+  await refresh();await tick();
+  assert.equal(calls.length,1);
+  assert.match(calls[0].url,/sl=auto&tl=es/);
+  assert.equal(calls[0].options.credentials,'omit');
+  assert.deepEqual([...calls[0].options.body.keys()],['q']);
+  assert.equal(calls[0].options.body.get('q'),text);
+  assert.equal(doc.querySelector('.bubble').textContent,'Trae mi botella azul mañana.');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'Trae mi botella azul mañana.');
+  el('online-translation').click();
+  el('local-only').click();
+  await tick();
+  list.push({...list[0],id:2,text:'this stays on device'});
+  state.version++;
+  await refresh();await tick();
+  assert.equal(calls.length,1);
+});
+
+test('online translation cancels outstanding and queued work when permission is withdrawn',async t=>{
+  const {window}=new JSDOM('',{runScripts:'outside-only'});
+  t.after(()=>window.close());
+  const translator=window.eval(fs.readFileSync('dist/translate.js','utf8')+'\n;createOnlineTranslator()');
+  const calls=[];
+  window.fetch=(_,options)=>new Promise((resolve,reject)=>{
+    calls.push(options.signal);
+    options.signal.addEventListener('abort',()=>reject(new Error('aborted')));
+  });
+  translator.sync({me:{id:'one',lang:'hi'},contacts:[{id:'two',translationConsent:1,onlineTranslation:true}]});
+  const jobs=Array.from({length:6},(_,i)=>translator.lookup('two','sample '+i,'hi'));
+  translator.sync(null);
+  assert.deepEqual(await Promise.all(jobs),Array(6).fill(null));
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(s=>s.aborted));
+});
+
 test('post, view and delete a text story',async t=>{
   const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
     url:'http://127.0.0.1:8000/',runScripts:'outside-only'
@@ -325,7 +395,7 @@ test('post, view and delete a text story',async t=>{
     if(url==='/api/story-delete')items=[];
     return {ok:true,status:200,json:async()=>result};
   };
-  window.eval(fs.readFileSync('dist/app.js','utf8')+'\n'+fs.readFileSync('dist/stories.js','utf8'));
+  window.eval(appSource+'\n'+fs.readFileSync('dist/stories.js','utf8'));
   await tick();
   assert.equal(el('nav-chat').nextElementSibling,el('stories'));
   el('mobile-stories').click();
@@ -376,7 +446,7 @@ test('reset link shows only new password fields and submits token', async t=>{
     return {ok:true,status:200,json:async()=>({})};
   };
   el('modal').showModal=()=>{};
-  window.eval(fs.readFileSync('dist/app.js','utf8'));
+  window.eval(appSource);
   assert.equal(window.location.hash,'');
   assert.equal(el('username-field').hidden,true);
   assert.equal(el('reset-fields'),null);

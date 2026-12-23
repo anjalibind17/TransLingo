@@ -108,6 +108,7 @@
     </aside>
     <section class="chat" id="chat" aria-label="Conversation">
       <header class="chat-header"><button class="icon-btn mobile-back" id="mobile-back" aria-label="Back"><span data-icon="back"></span></button><div class="avatar header-avatar" id="chat-avatar"></div><div class="person-title"><h2 id="chat-name"></h2></div><button class="outline-btn language-select-header" id="header-language"><span data-icon="language"></span><span id="header-language-label">Hindi</span><span data-icon="chevron"></span></button></header>
+      <button id="translate-prompt" hidden>Translate more messages with Google · Review</button>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div class="composer-wrap"><div id="quick-phrases" class="quick-phrases"></div><form id="composer" class="composer"><button type="button" id="phrase-toggle" class="icon-btn" aria-label="Suggested phrases" title="Suggested phrases"><span data-icon="spark"></span></button><textarea id="message-input" rows="1" placeholder="Type a message…" aria-label="Your message" maxlength="2000"></textarea><button class="send" type="submit" id="send-button" aria-label="Send message"><span data-icon="send"></span></button></form></div>
     </section>
@@ -115,6 +116,7 @@
       <div class="detail-profile"><div class="avatar detail-avatar" id="detail-avatar"></div><h3 id="detail-name"></h3></div>
       <div class="details-section"><h3>Conversation languages</h3><label>My language</label><div class="select-field"><span data-icon="globe"></span><select id="my-language" aria-label="My language"></select></div><div class="center-swap"><span data-icon="swap"></span></div><label id="partner-lang-label">Partner's language</label><div class="select-field"><span data-icon="globe"></span><select id="partner-language" disabled aria-label="Partner language"></select></div></div>
       <p class="translation-note">Messages you send and receive appear in your language. Your contact chooses their own.</p>
+      <button class="secondary-btn" id="online-translation">Online translation</button>
       <button class="secondary-btn" id="block">Block contact</button>
       <button id="enable-translator" class="secondary-btn enable-translator" hidden><span data-icon="language"></span> Enable browser translation</button><p class="translation-note" id="translation-mode"><span data-icon="info"></span> Demo phrases and supported browser translation.</p>
     </aside>
@@ -122,6 +124,7 @@
 </div>
 <dialog id="modal"><div class="modal-heading"><h2 id="modal-title"></h2><button class="icon-btn" id="modal-close" aria-label="Close"><span data-icon="close"></span></button></div><div id="modal-content"></div></dialog>
 <div id="toast" role="status"></div>
+<script src="translate.js" defer></script>
 <script src="app.js" defer></script>
 <script src="stories.js" defer></script>
 </body></html>

@@ -248,3 +248,7 @@ dialog{border:1px solid #dce9ef;border-radius:17px;background:white;color:var(--
  .guest-pages a{flex:1}
  .contact-address{justify-content:center}
 }
+
+#translate-prompt{background:var(--pale);color:var(--blue-dark);font-weight:650;padding:11px;font-size:13px;flex:none}
+#translate-prompt:hover{background:#d3edf6}
+#online-translation,#local-only{margin-top:12px}

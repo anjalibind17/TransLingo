@@ -18,7 +18,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
-STATIC = {"index.html": "text/html", "app.js": "text/javascript", "stories.js": "text/javascript", "styles.css": "text/css"}
+STATIC = {"index.html": "text/html", "app.js": "text/javascript", "stories.js": "text/javascript",
+          "translate.js": "text/javascript", "styles.css": "text/css"}
+CONNECT_POLICY = "connect-src 'self' https://translate.googleapis.com; "
 TTL = 7 * 86400
 auth_lock = threading.Lock()
 attempts = []
@@ -288,6 +290,11 @@ def snapshot(db, uid, version):
         WHERE l.a=? OR l.b=?""", (uid, uid, uid)):
         user = dict(row)
         if user.pop("status") == "accepted":
+            decisions = dict(db.execute("""
+                SELECT uid,allowed FROM translation_consent
+                WHERE (uid=? AND peer=?) OR (uid=? AND peer=?)""", (uid, user["id"], user["id"], uid)))
+            user["translationConsent"] = decisions.get(uid)
+            user["onlineTranslation"] = decisions.get(uid) == decisions.get(user["id"]) == 1
             result["contacts"].append(user)
             result["conversations"][user["id"]] = [dict(m) for m in db.execute("""
                 SELECT id,sender AS "from",lang,text,ts,receipt FROM messages
@@ -333,7 +340,14 @@ def change(db, uid, action, data):
                 db.execute("UPDATE links SET status='accepted' WHERE a=? AND b=?", pair)
             else:
                 db.execute("DELETE FROM links WHERE a=? AND b=?", pair)
+        elif action == "translation-consent" and link and link["status"] == "accepted":
+            if type(data.get("allow")) is not bool:
+                raise Error(400, "Choose whether to allow online translation.")
+            db.execute("INSERT OR REPLACE INTO translation_consent(uid,peer,allowed) VALUES(?,?,?)",
+                       (uid, peer, data["allow"]))
         elif action == "block" and link and link["status"] != "blocked":
+            db.execute("DELETE FROM translation_consent WHERE (uid=? AND peer=?) OR (uid=? AND peer=?)",
+                       (uid, peer, peer, uid))
             db.execute("UPDATE links SET status='blocked' WHERE a=? AND b=?", pair)
         elif action == "delete" and link and link["status"] == "accepted":
             scope, target, last = data.get("scope"), data.get("target"), data.get("id")
@@ -493,7 +507,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", CONNECT_POLICY + "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         if cookie is not None:
             self.send_header("Set-Cookie", f"sid={cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age={TTL if cookie else 0}")
         self.end_headers()
@@ -542,6 +556,8 @@ def initialize_database(database, *, hosted=False):
             CREATE TABLE IF NOT EXISTS recovery(uid TEXT PRIMARY KEY, hash TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS reset_links(uid TEXT PRIMARY KEY, hash TEXT UNIQUE, expires REAL);
             CREATE TABLE IF NOT EXISTS links(a TEXT,b TEXT,sender TEXT,status TEXT,PRIMARY KEY(a,b));
+            CREATE TABLE IF NOT EXISTS translation_consent(uid TEXT,peer TEXT,allowed INTEGER NOT NULL,
+                PRIMARY KEY(uid,peer));
             CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,a TEXT,b TEXT,sender TEXT,text TEXT,lang TEXT,ts INTEGER,
                 receipt INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS history ON messages(a,b,id);

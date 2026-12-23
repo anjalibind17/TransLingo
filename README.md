@@ -34,6 +34,12 @@ Sign in with the registered email and password. Older accounts without an email 
 4. Send a quick phrase. The receiving window checks for updates about every two seconds. Each account sees one version of sent and received messages in its selected language. If translation is unavailable, a localized notice appears instead.
 5. Select the profile avatar to change languages or sign out. Blocking a contact hides the conversation for both accounts and prevents further contact. There is no unblock control.
 
+## Online translation
+
+In each chat both participants must choose **Online translation → Allow for this chat**. After both approvals, browsers send free-form messages from that conversation, including past messages and previews, directly to Google for auto-detection and translation. Google receives the text and client IP. The browser omits cookies and referrers. Built-in phrase matches and messages without letters do not require the service. Hinglish uses Hindi romanization. Romanized Hindi may pass through English for Devanagari output.
+
+Either participant can turn this off in Translation settings. Changes reach the other browser on its next successful sync. Cancelling requests cannot retract previously sent text. The unofficial Google endpoint can change, throttle or fail. Browser models and local phrases remain available as fallbacks. Avoid sensitive content. Reload the PythonAnywhere web app after pulling changes to apply the consent table, asset list and network policy.
+
 ## Stories
 
 Choose **+ Add story** under Messages or open **Stories** and select **Add story**. Tap a contact in the story row to start with their first unseen update. A teal ring marks unseen stories. Write up to 280 characters, choose a background, or attach a JPG, PNG or WebP photo up to 12 MB. Photos are resized and converted to JPEG in your browser. Stories are visible to your current accepted contacts for 24 hours. Each author can have up to 20 active stories.

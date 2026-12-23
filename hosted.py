@@ -31,7 +31,7 @@ def create_app(host, database):
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
+            "Content-Security-Policy": server.CONNECT_POLICY + "default-src 'self'; img-src 'self' data:; "
                                        "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; "
                                        "base-uri 'none'; form-action 'self'",
         })

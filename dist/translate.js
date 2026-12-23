@@ -1,0 +1,87 @@
+'use strict';
+// This unofficial Google endpoint can throttle requests or change its response.
+// Keep the application usable without a connection or consent.
+function createOnlineTranslator(){
+ const chats=new Map(), queue=[];
+ let running=0, cooldown=0;
+ function sync(state){
+   const allowed=new Set();
+   for(const c of state?.contacts||[]){
+     if(c.onlineTranslation!==true||c.translationConsent!==1)continue;
+     allowed.add(c.id);
+     const current=chats.get(c.id);
+     if(current?.owner===state.me.id&&current.target===state.me.lang)continue;
+     revoke(c.id);
+     chats.set(c.id,{owner:state.me.id,target:state.me.lang,controller:new AbortController(),memo:new Map()});
+   }
+   for(const id of chats.keys())if(!allowed.has(id))revoke(id);
+ }
+ function revoke(id){
+   chats.get(id)?.controller.abort();
+   chats.delete(id);
+ }
+ async function request(text,source,target,signal){
+   if(signal.aborted||Date.now()<cooldown)throw new Error('Paused');
+   const controller=new AbortController();
+   const stop=()=>controller.abort();
+   signal.addEventListener('abort',stop,{once:true});
+   const timer=setTimeout(stop,10000);
+   try{
+     const url='https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&dt=rm&sl='+source+'&tl='+target;
+     const response=await fetch(url,{
+       method:'POST',body:new URLSearchParams({q:text}),credentials:'omit',
+       redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal
+     });
+     if(response.status===429)cooldown=Date.now()+60000;
+     if(!response.ok)throw new Error('Service unavailable');
+     const [parts,,detected]=await response.json();
+     const result=parts.map(part=>part[0]||'').join('').trim();
+     const roman=parts.map(part=>part[2]||'').join('').trim();
+     if(!result)throw new Error('No translation');
+     return {result,roman,detected};
+   }finally{
+     clearTimeout(timer);
+     signal.removeEventListener('abort',stop);
+   }
+ }
+ async function translate(text,chat){
+   const {target,controller:{signal}}=chat;
+   const lang=target==='hi-Latn'?'hi':target;
+   let output=await request(text,'auto',lang,signal);
+   if(target==='hi-Latn')return output.roman||(!/[\u0900-\u097f]/.test(output.result)?output.result:null);
+   // Google can echo romanized Hindi unchanged for Hindi -> Hindi.
+   if(lang==='hi'&&output.detected==='hi'&&!/[\u0900-\u097f]/.test(output.result)&&/[a-z]/i.test(output.result)){
+     const english=await request(text,'hi','en',signal);
+     output=await request(english.result,'en','hi',signal);
+   }
+   return output.result;
+ }
+ function drain(){
+   while(running<3&&queue.length){
+     const {chat,text,done}=queue.shift();
+     if(chat.controller.signal.aborted){done(null);continue}
+     running++;
+     translate(text,chat).then(value=>done(chat.controller.signal.aborted?null:value),()=>done(null))
+       .finally(()=>{running--;drain()});
+   }
+ }
+ function lookup(id,text,target){
+   const chat=chats.get(id);
+   if(!chat||target!==chat.target)return null;
+   const saved=chat.memo.get(text);
+   if(saved&&saved.until>Date.now())return saved.promise;
+   const item={until:Infinity};
+   item.promise=new Promise(done=>{queue.push({chat,text,done});drain()}).then(value=>{
+     if(!value)item.until=Date.now()+30000;
+     else item.value=value;
+     return value;
+   });
+   chat.memo.set(text,item);
+   return item.promise;
+ }
+ function peek(id,text,target){
+   const chat=chats.get(id);
+   return chat?.target===target?chat.memo.get(text)?.value:null;
+ }
+ return {sync,revoke,lookup,peek};
+}

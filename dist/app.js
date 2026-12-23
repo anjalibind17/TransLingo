@@ -78,16 +78,17 @@ function selectContact(id,showList=false){
  workspace.classList.toggle('mobile-list',showList);
  renderAll();
 }
-function renderList(){let q=$('search').value.toLowerCase();let contacts=state.contacts.filter(c=>!c.cleared||c.id===active);contacts=contacts.filter(c=>c.name.toLowerCase().includes(q)||c.username.includes(q)||languages[c.lang].toLowerCase().includes(q));if(filter==='recent')contacts=contacts.filter(c=>(state.conversations[c.id]||[]).length).sort((a,b)=>(state.conversations[b.id]?.at(-1)?.ts||0)-(state.conversations[a.id]?.at(-1)?.ts||0));$('conversation-list').innerHTML=contacts.map(c=>{let m=state.conversations[c.id]?.at(-1), preview=messagePreview(m);return '<button class="contact '+(c.id===active?'active':'')+'" data-contact="'+esc(c.id)+'">'+avatarHtml(c)+'<div class="contact-main"><span class="contact-name">'+esc(c.name)+'</span><span class="contact-preview">'+esc(preview)+'</span></div><div class="contact-end"><span class="contact-time">'+esc(m?.time||'New')+'</span><span class="lang-badge">'+esc(c.lang==='hi-Latn'?'HIN':c.lang.toUpperCase())+'</span></div></button>'}).join('')||'<p class="empty-state">No matching conversations.</p>';document.querySelectorAll('[data-contact]').forEach(b=>{
+function renderList(){let q=$('search').value.toLowerCase();let contacts=state.contacts.filter(c=>!c.cleared||c.id===active);contacts=contacts.filter(c=>c.name.toLowerCase().includes(q)||c.username.includes(q)||languages[c.lang].toLowerCase().includes(q));if(filter==='recent')contacts=contacts.filter(c=>(state.conversations[c.id]||[]).length).sort((a,b)=>(state.conversations[b.id]?.at(-1)?.ts||0)-(state.conversations[a.id]?.at(-1)?.ts||0));$('conversation-list').innerHTML=contacts.map(c=>{let m=state.conversations[c.id]?.at(-1), preview=messagePreview(m,c);return '<button class="contact '+(c.id===active?'active':'')+'" data-contact="'+esc(c.id)+'">'+avatarHtml(c)+'<div class="contact-main"><span class="contact-name">'+esc(c.name)+'</span><span class="contact-preview">'+esc(preview)+'</span></div><div class="contact-end"><span class="contact-time">'+esc(m?.time||'New')+'</span><span class="lang-badge">'+esc(c.lang==='hi-Latn'?'HIN':c.lang.toUpperCase())+'</span></div></button>'}).join('')||'<p class="empty-state">No matching conversations.</p>';document.querySelectorAll('[data-contact]').forEach(b=>{
  const id=b.dataset.contact;
  b.onclick=()=>selectContact(id);
  const message=state.conversations[id]?.at(-1);
- if(message&&id!==active){
-   getTranslation(message.text,message.lang,viewer().lang).then(result=>{
+ if(message&&b.querySelector('.contact-preview').textContent==='…'){
+   getTranslation(message.text,message.lang,viewer().lang,id).then(result=>{
      if(b.isConnected)b.querySelector('.contact-preview').textContent=result.text;
    });
  }
 })}
+const online=createOnlineTranslator();
 function canTranslatePair(source,target){
  return 'Translator' in window && ![source,target].includes('hi-Latn');
 }
@@ -109,9 +110,18 @@ const unavailableText={
  en:'Translation unavailable',hi:'अनुवाद उपलब्ध नहीं है', 'hi-Latn':'Anuvaad uplabdh nahi hai',
  es:'Traducción no disponible',fr:'Traduction indisponible',de:'Übersetzung nicht verfügbar'
 };
-function messagePreview(message){
+function messagePreview(message,peer){
  if(!message)return 'Start a conversation';
- return localTranslation(message.text,message.lang,viewer().lang)?.text??'…';
+ return initialTranslation(message,peer,viewer().lang).text;
+}
+function initialTranslation(message,peer,target){
+ const local=localTranslation(message.text,message.lang,target);
+ if(local?.status==='phrase'||!/[\p{L}]/u.test(message.text))return local;
+ if(peer?.onlineTranslation){
+   const text=online.peek(peer.id,message.text,target);
+   return text?{text,status:'online'}:{text:'…',status:'pending'};
+ }
+ return local||{text:'…',status:'pending'};
 }
 function localTranslation(text,source,target){
  const match=phraseIndex.get(phraseKey(text));
@@ -121,8 +131,15 @@ function localTranslation(text,source,target){
  return cache.get(JSON.stringify([text,source,target]));
 }
 const preparing=new Map();
-async function getTranslation(text,source,target){
+async function getTranslation(text,source,target,peer){
  const local=localTranslation(text,source,target);
+ if(local?.status!=='phrase'&&/[\p{L}]/u.test(text)){
+   const request=online.lookup(peer,text,target);
+   if(request){
+     const translated=await request;
+     if(translated)return {text:translated,status:'online'};
+   }
+ }
  if(local)return local;
  source=browserSource(text,source);
  if(canTranslatePair(source,target)){
@@ -154,7 +171,7 @@ async function getTranslation(text,source,target){
 }
 function messageRow(m,result){
  const outgoing=m.from===viewerId(),p=outgoing?viewer():partner();
- const unavailable=result.status==='unavailable',content=esc(result.text);
+ const unavailable=['unavailable','pending'].includes(result.status),content=esc(result.text);
  const status=['Sent','Delivered','Seen'][m.receipt||0];
  const ticks=outgoing?'<span class="receipt" aria-label="'+status+'" title="'+status+'">'+svg(m.receipt?'check':'single')+(m.receipt===2?'Seen':'')+'</span>':'';
  return '<div data-message="'+esc(m.id)+'" class="message-row '+(outgoing?'outgoing':'incoming')+'">'+(!outgoing?avatarHtml(p,'msg-avatar'):'')+'<div class="message-content"><div class="bubble" dir="auto" lang="'+esc(viewer().lang)+'"'+(unavailable?' data-unavailable':'')+'>'+content+'</div><div class="msg-meta"><time datetime="'+new Date(m.ts).toISOString()+'">'+esc(m.time)+'</time>'+ticks+'</div></div></div>';
@@ -165,12 +182,27 @@ async function renderMessages(){const count=++renderCounter, list=state.conversa
    container.replaceChildren();
    container.lang=target;
  }
- const results=await Promise.all(list.map(m=>getTranslation(m.text,m.lang,target)));
- if(count!==renderCounter)return;
+ const peer=partner();
+ const results=list.map(m=>initialTranslation(m,peer,target));
  const contact=[...document.querySelectorAll('[data-contact]')].find(b=>b.dataset.contact===active);
  if(contact)contact.querySelector('.contact-preview').textContent=results.at(-1).text;
  container.innerHTML=list.map((m,i)=>(m.day!==list[i-1]?.day?'<div class="day">'+esc(m.day)+'</div>':'')+messageRow(m,results[i])).join('');
  if(bottom)container.scrollTop=container.scrollHeight;
+ // Resolve newest messages first. A slow translation must not block the chat.
+ const bubbles=container.querySelectorAll('.bubble');
+ for(let i=list.length-1;i>=0;i--){
+   if(results[i].status!=='pending')continue;
+   const m=list[i];
+   getTranslation(m.text,m.lang,target,peer.id).then(result=>{
+     if(count!==renderCounter||!bubbles[i].isConnected)return;
+     const atEnd=container.scrollHeight-container.scrollTop-container.clientHeight<100;
+     bubbles[i].textContent=result.text;
+     bubbles[i].toggleAttribute('data-unavailable',result.status==='unavailable');
+     if(i===list.length-1&&contact?.isConnected)contact.querySelector('.contact-preview').textContent=result.text;
+     if(atEnd)container.scrollTop=container.scrollHeight;
+     scheduleReceipts();
+   });
+ }
  scheduleReceipts();
 }
 let receiptTimer, checkingReceipts=false;
@@ -221,10 +253,15 @@ window.addEventListener('resize',scheduleReceipts);
 document.addEventListener('visibilitychange',scheduleReceipts);
 function renderDetails(){const me=viewer(),other=partner();setAvatar($('chat-avatar'),other);setAvatar($('detail-avatar'),other);setAvatar($('settings-button'),me);$('chat-name').textContent=other.name;$('detail-name').textContent=other.name;$('header-language-label').textContent=languages[me.lang];$('partner-lang-label').textContent=other.name.split(' ')[0]+"’s language";$('my-language').innerHTML=Object.entries(languages).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');$('partner-language').innerHTML=$('my-language').innerHTML;$('my-language').value=me.lang;$('partner-language').value=other.lang;
  const source=modelSource(other.lang,me.lang);
+ $('translate-prompt').hidden=other.translationConsent!=null;
+ $('online-translation').textContent=other.onlineTranslation?'Online translation · On':
+   other.translationConsent===1?'Online translation · Waiting':'Online translation · Off';
  const available=source!==me.lang&&canTranslatePair(source,me.lang);
  const translatorReady=translators.has(source+':'+me.lang);
  $('enable-translator').hidden=!available||translatorReady;
- $('translation-mode').innerHTML=svg('info')+(translatorReady?'Browser translator ready for this language pair.':available?'Common phrases work now. Enable full browser translation if supported.':'Common phrase translation only on this browser.');
+ $('translation-mode').innerHTML=svg('info')+(other.onlineTranslation?'Google detects the language of new and older messages in this chat.':
+   other.translationConsent===1?'Your contact also needs to allow Google translation.':
+   translatorReady?'Browser translation is ready.':'Allow online translation for more messages, or use local phrases and supported browser models.');
 
 }
 function renderPhrases(){let lang=viewer().lang;let list=[0,1,3,5].map(i=>phrases[i][codes.indexOf(lang)]);$('quick-phrases').innerHTML=list.map(p=>'<button type="button" class="phrase" data-text="'+esc(p)+'">'+esc(p)+'</button>').join('');$('quick-phrases').classList.toggle('hidden',!showPhrases);document.querySelectorAll('.phrase').forEach(b=>b.onclick=()=>{$('message-input').value=b.dataset.text;$('message-input').focus();resizeInput()})}
@@ -262,6 +299,23 @@ function save(patch){
  return update('profile',{name,lang,auto:true,original:false,...patch});
 }
 $('my-language').onchange=e=>save({lang:e.target.value});
+$('translate-prompt').onclick=$('online-translation').onclick=()=>{
+ const peer=partner(),allowed=peer.translationConsent===1;
+ showModal('Online translation',`
+   <p>Translate your chat with <strong>${esc(peer.name)}</strong> using Google?</p>
+   <p>Once both of you allow it, your browsers can send past and future message text, including chat previews, to Google for language detection and translation. Google also receives your IP address. Avoid sharing sensitive details.</p>
+   <p>Either person can turn this off in Translation settings. Local translation will still work where supported.</p>
+   ${allowed?'':'<button class="modal-action" id="allow-translation">Allow for this chat</button>'}
+   <button class="secondary-btn" id="local-only">${allowed?'Turn off online translation':'Keep translation on device'}</button>`);
+ const choose=async allow=>{
+   if(!allow)online.revoke(peer.id);
+   const buttons=modal.querySelectorAll('#allow-translation,#local-only');
+   buttons.forEach(b=>b.disabled=true);
+   if(!await update('translation-consent',{contact:peer.id,allow}))buttons.forEach(b=>b.disabled=false);
+ };
+ if(!allowed)$('allow-translation').onclick=()=>choose(true);
+ $('local-only').onclick=()=>choose(false);
+};
 $('enable-translator').onclick=async()=>{const b=$('enable-translator'),target=viewer().lang,source=modelSource(partner().lang,target);if(source===target||!canTranslatePair(source,target))return;b.disabled=true;b.textContent='Preparing translation…';try{const avail=await Translator.availability({sourceLanguage:source,targetLanguage:target});if(avail==='unavailable'){toast('This language pair is not available on your device.');return}const translator=await Translator.create({sourceLanguage:source,targetLanguage:target,monitor(m){m.addEventListener('downloadprogress',e=>{b.textContent='Downloading language model '+Math.round(e.loaded*100)+'%'})}});translators.set(source+':'+target,translator);renderAll();toast('Browser translation is ready')}catch(err){toast('Could not enable translation. Common phrases still work.')}finally{b.disabled=false;b.innerHTML=svg('language')+' Enable browser translation';renderDetails()}};
 function showDetails(){if(!active)return openSettings();let w=document.querySelector('.workspace');w.classList.remove('hide-details');w.classList.add('show-details')}
 function closeDetails(){let w=document.querySelector('.workspace');w.classList.add('hide-details');w.classList.remove('show-details')}
@@ -321,7 +375,7 @@ async function api(path,body={}){
  });
  const result=await response.json();
  if(response.status===401&&path==='state'){
-   if(state)location.reload();
+   if(state){online.sync(null);location.reload()}
    $('welcome').hidden=false;
    $('guest-nav').hidden=false;
    return {};
@@ -352,6 +406,7 @@ async function refresh(){
    const invites=JSON.stringify(next.requests)!==JSON.stringify(state?.requests);
    const keepList=!state||workspace.classList.contains('mobile-list');
    state=next;
+   online.sync(state);
    window.dispatchEvent(new Event('chat-state'));
    workspace.hidden=false;
    $('welcome').hidden=true;
@@ -417,11 +472,12 @@ function openSettings(){
  $('profile-language').value=viewer().lang;
  $('profile-form').onsubmit=e=>{e.preventDefault();save({username:$('profile-username').value,name:$('profile-name').value,lang:$('profile-language').value})};
  $('logout').onclick=async()=>{
+   online.sync(null);
    try{await api('logout');location.reload()}catch(e){$('modal-error').textContent=e.message}
  };
 }
 $('settings-button').onclick=$('nav-settings').onclick=openSettings;
-$('nav-help').onclick=()=>showModal('How TransLingo works','<p>Open Contacts and invite a registered username. Once they accept, you can exchange messages. Each person chooses their own language.</p><p>Common phrases translate locally. Other messages require a compatible browser translator. If a message cannot be translated, you’ll see a notice in your language.</p><p>The server stores messages and profiles. Messages are not end-to-end encrypted.</p>');
+$('nav-help').onclick=()=>showModal('How TransLingo works','<p>Open Contacts and invite a registered username. Once they accept, you can exchange messages. Each person chooses their own language.</p><p>Common phrases translate locally. For other messages, allow Google translation together or enable a supported browser model. If a message cannot be translated, you’ll see a notice in your language.</p><p>The server stores messages and profiles. Messages are not end-to-end encrypted.</p>');
 
 const auth=$('auth');
 auth.elements.lang.innerHTML=options();
