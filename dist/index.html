@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><title>TransLingo — Chat without barrier</title><meta name="description" content="A multilingual chat workspace with instant two-way translation."><link rel="stylesheet" href="styles.css"></head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="TransLingo home"><div class="logo"><svg viewBox="0 0 32 32" fill="none"><path d="M14 6H7a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4h2v5l6-5h4a4 4 0 0 0 4-4v-2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 6h12M23 3v3M19 7c.3 4 3.2 7.5 7.5 9M27 7c-.4 4.2-3.4 7.7-8 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><span>Trans<span class="brand-accent">Lingo</span><small>CHAT WITHOUT BARRIER</small></span></a>
+    <div class="top-actions" hidden><span class="local-label" id="status"></span><button class="outline-btn" id="requests">Contacts</button><button class="top-avatar" id="settings-button" aria-label="Your settings">A</button></div>
+    <nav id="guest-nav" aria-label="Main navigation" hidden>
+      <div class="guest-pages"><a id="home-link" href="#">Home</a><a id="contact-us" href="#contact-us">Contact us</a></div>
+      <a href="#sign-in">Sign in</a><a class="join-link" href="#sign-up">Sign up</a>
+    </nav>
+  </header>
+  <section id="welcome" hidden>
+    <div id="landing">
+      <div class="intro">
+        <div class="intro-label"><span data-icon="globe"></span> Multilingual messaging</div>
+        <h1>Your words.<br><em>Their language.</em></h1>
+        <p>Write in your language. Friends can read in theirs. Chat across six language options and share moments with stories that last 24 hours.</p>
+        <div class="intro-actions"><a class="join-link" href="#sign-up">Create an account <span data-icon="back"></span></a><button id="try-demo">Try the demo</button></div>
+      </div>
+      <section id="preview" aria-label="Interactive preview" tabindex="-1">
+        <div class="demo-tabs">
+          <button id="demo-chat" aria-pressed="true"><span data-icon="chat"></span>Chat</button>
+          <button id="demo-stories" aria-pressed="false"><span class="story-orbit"></span>Stories</button>
+        </div>
+        <div class="demo-frame">
+          <div class="demo-heading"><b>M</b><div><strong>Maya</strong><small id="demo-status">Sample conversation</small></div>
+            <label id="demo-picker"><span data-icon="language"></span><select id="demo-language" aria-label="Read sample messages in"></select></label>
+          </div>
+          <div id="demo-thread">
+            <div id="demo-messages" aria-live="polite"></div>
+            <div class="demo-replies"><small>Try a quick reply</small>
+              <div><button data-phrase="5">Thank you so much!</button><button data-phrase="8">See you tomorrow!</button></div>
+            </div>
+          </div>
+          <div id="demo-slide" hidden>
+            <div id="demo-scene"><strong aria-live="polite"></strong></div>
+            <div><button id="demo-prev" aria-label="Previous sample story">←</button><small id="demo-count"></small><button id="demo-next" aria-label="Next sample story">→</button></div>
+          </div>
+        </div>
+        <small class="preview-note">Interactive demo · No account needed</small>
+      </section>
+    </div>
+    <section id="contact-page" aria-labelledby="contact-heading" hidden>
+      <div class="contact-icon" data-icon="send"></div>
+      <h1 id="contact-heading">Contact us</h1>
+      <p>Have a question, spotted a bug or want to suggest a feature? Send us an email.</p>
+      <div class="contact-address">
+        <a id="contact-address" href="mailto:abind0173@gmail.com">abind0173@gmail.com</a>
+        <button id="copy-email">Copy email</button>
+      </div>
+      <div id="copy-status" role="status"></div>
+      <a class="join-link" href="mailto:abind0173@gmail.com?subject=TransLingo%20feedback">Open email app <span data-icon="external"></span></a>
+    </section>
+    <div id="auth-card" class="login-card modal-content" hidden>
+      <a href="#" class="guest-back"><span data-icon="back"></span>Home</a>
+      <h1 id="heading">Sign in</h1>
+      <p id="auth-intro">Chat across six language options with automatic translation for supported messages.</p>
+      <form id="auth">
+        <div id="account-fields">
+        <div id="email-fields">
+          <label>Email address<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>
+        </div>
+        <label id="username-field" hidden>Public username<input name="username" disabled autocomplete="username" pattern="[A-Za-z0-9_]{3,24}" placeholder="3-24 letters, digits or underscores"></label>
+        <label><span id="password-label">Password</span><input name="password" required type="password" autocomplete="current-password" minlength="10" maxlength="128" placeholder="At least 10 characters"></label>
+        <label id="repeat-label" hidden>Confirm new password<input name="repeat" type="password" autocomplete="new-password" maxlength="128"></label>
+        <button type="button" class="text-button" id="forgot">Forgot password?</button>
+        <div id="extra" hidden>
+          <label>Display name<input name="name" maxlength="35" autocomplete="nickname"></label>
+          <label>Preferred language<select name="lang"></select></label>
+        </div>
+        </div>
+        <div id="verify-step" hidden>
+          <p>Enter the 6-digit code sent to <strong id="otp-address"></strong>.</p>
+          <div class="pin">
+            <input name="otp" aria-label="6-digit email verification code" disabled required autocomplete="one-time-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}">
+            <div id="digits" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          </div>
+          <small id="otp-note" role="status"></small>
+        </div>
+        <p id="auth-error" role="alert"></p>
+        <button class="modal-action" id="submit">Send OTP</button>
+      </form>
+      <div id="verify-links" hidden>
+        <button type="button" class="text-button" id="send-otp">Resend OTP</button>
+        <button type="button" class="text-button" id="edit-account">Edit details</button>
+      </div>
+      <button class="text-button" id="mode">Create an account</button>
+      <button class="text-button" id="legacy">Older account without email?</button>
+    </div>
+  </section>
+  <main class="workspace hide-details" hidden>
+    <nav class="rail" aria-label="Main navigation">
+      <button class="rail-btn active" id="nav-chat" aria-label="Messages" title="Messages"><span data-icon="chat"></span></button>
+      <button class="rail-btn" id="stories" aria-label="Stories" title="Stories"><span class="story-orbit"></span></button>
+      <button class="rail-btn" id="nav-contacts" aria-label="Contacts" title="Contacts"><span data-icon="users"></span></button>
+      <button class="rail-btn" id="nav-language" aria-label="Languages" title="Languages"><span data-icon="language"></span></button>
+      <div class="rail-bottom"><button class="rail-btn" id="nav-help" aria-label="Help" title="Help"><span data-icon="help"></span></button><button class="rail-btn" id="nav-settings" aria-label="Settings" title="Settings"><span data-icon="settings"></span></button></div>
+    </nav>
+    <aside class="conversations" id="conversations"><div class="list-heading"><h1>Messages</h1><button id="mobile-stories" class="stories-entry"><span class="story-orbit"></span>Stories</button></div>
+      <section class="story-strip" aria-label="Stories">
+        <button id="quick-story"><span aria-hidden="true">+</span>Add story</button>
+        <div id="story-shortcuts"></div>
+      </section>
+      <label class="search"><span data-icon="search"></span><input id="search" placeholder="Search conversations" autocomplete="off"></label>
+      <div class="list-tabs"><button class="tab active" data-filter="all">All chats</button><button class="tab" data-filter="recent">Recent</button></div>
+      <div id="conversation-list" class="conversation-list"></div>
+    </aside>
+    <section class="chat" id="chat" aria-label="Conversation">
+      <header class="chat-header"><button class="icon-btn mobile-back" id="mobile-back" aria-label="Back"><span data-icon="back"></span></button><div class="avatar header-avatar" id="chat-avatar"></div><div class="person-title"><h2 id="chat-name"></h2></div><button class="outline-btn language-select-header" id="header-language"><span data-icon="language"></span><span id="header-language-label">Hindi</span><span data-icon="chevron"></span></button></header>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div class="composer-wrap"><div id="quick-phrases" class="quick-phrases"></div><form id="composer" class="composer"><button type="button" id="phrase-toggle" class="icon-btn" aria-label="Suggested phrases" title="Suggested phrases"><span data-icon="spark"></span></button><textarea id="message-input" rows="1" placeholder="Type a message…" aria-label="Your message" maxlength="2000"></textarea><button class="send" type="submit" id="send-button" aria-label="Send message"><span data-icon="send"></span></button></form></div>
+    </section>
+    <aside class="details" id="details"><div class="details-heading"><h2>Translation settings</h2><button class="icon-btn" id="close-details" title="Close details" aria-label="Close details"><span data-icon="close"></span></button></div>
+      <div class="detail-profile"><div class="avatar detail-avatar" id="detail-avatar"></div><h3 id="detail-name"></h3></div>
+      <div class="details-section"><h3>Conversation languages</h3><label>My language</label><div class="select-field"><span data-icon="globe"></span><select id="my-language" aria-label="My language"></select></div><div class="center-swap"><span data-icon="swap"></span></div><label id="partner-lang-label">Partner's language</label><div class="select-field"><span data-icon="globe"></span><select id="partner-language" disabled aria-label="Partner language"></select></div></div>
+      <div class="details-section toggle-section"><div class="setting-row"><div class="setting-icon" data-icon="language"></div><div><strong>Auto-translate</strong><p>Translate received messages</p></div><button id="auto-toggle" class="toggle on" role="switch" aria-checked="true" aria-label="Auto translate"><span></span></button></div><div class="setting-row"><div class="setting-icon" data-icon="eye"></div><div><strong>Show original text</strong><p>Display both languages</p></div><button id="original-toggle" class="toggle" role="switch" aria-checked="false" aria-label="Show original text"><span></span></button></div></div>
+      <button class="secondary-btn" id="block">Block contact</button>
+      <button id="enable-translator" class="secondary-btn enable-translator" hidden><span data-icon="language"></span> Enable browser translation</button><p class="translation-note" id="translation-mode"><span data-icon="info"></span> Demo phrases and supported browser translation.</p>
+    </aside>
+  </main>
+</div>
+<dialog id="modal"><div class="modal-heading"><h2 id="modal-title"></h2><button class="icon-btn" id="modal-close" aria-label="Close"><span data-icon="close"></span></button></div><div id="modal-content"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="app.js" defer></script>
+<script src="stories.js" defer></script>
+</body></html>
