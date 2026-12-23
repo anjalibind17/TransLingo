@@ -82,7 +82,7 @@ test('registration, invitations, translated messages and replies', async t => {
   el('demo-language').onchange();
   assert.match(el('demo-messages').textContent,/Cómo estás/);
   window.document.querySelector('[data-phrase="8"]').click();
-  assert.match(el('demo-messages').textContent,/See you tomorrow/);
+  assert.match(el('demo-messages').textContent,/Hasta mañana/);
   el('demo-stories').click();
   assert.equal(el('demo-slide').hidden,false);
   el('demo-next').click();
@@ -157,8 +157,8 @@ test('registration, invitations, translated messages and replies', async t => {
   assert.match(el('messages').textContent,/Hello!/);
   assert.equal(el('chat-name').textContent,peer.name);
   assert.equal(window.document.querySelector('.contact-name').textContent,peer.name);
-  window.document.querySelector('[data-original]').click();
-  assert.equal(el('original-1').hidden,false);
+  assert.equal(window.document.querySelector('[data-original]'),null);
+  assert.equal(window.document.querySelector('.incoming .bubble').textContent,'Hello!');
   const doc=window.document;
   Object.defineProperty(doc,'visibilityState',{value:'visible'});
   doc.hasFocus=()=>false;
@@ -224,15 +224,15 @@ test('Hindi chat and list translate informal greetings without browser models', 
   await new Promise(resolve=>setImmediate(resolve));
   const doc=window.document;
   const bubbles=()=>[...doc.querySelectorAll('.incoming .bubble')].map(el=>el.firstChild.textContent);
-  assert.deepEqual(bubbles(),['नमस्ते!','नमस्ते!','नमस्ते! आप कैसे हैं?','high','नमस्ते!']);
+  assert.deepEqual(bubbles(),['नमस्ते!','नमस्ते!','नमस्ते! आप कैसे हैं?','अनुवाद उपलब्ध नहीं है','नमस्ते!']);
   assert.equal(doc.querySelector('.contact-preview').textContent,'नमस्ते!');
-  assert.equal(doc.getElementById('original-5').textContent,'hii');
+  assert.equal(doc.getElementById('original-5'),null);
   assert.equal(detect('Hii!!','hi'),'en');
   data.me.auto=0;
   data.version++;
   await refresh();
-  assert.deepEqual(bubbles(),texts);
-  assert.equal(doc.querySelector('.contact-preview').textContent,'hii');
+  assert.equal(bubbles().at(-1),'नमस्ते!');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'नमस्ते!');
   let created=0;
   window.Translator={
     availability:async()=> 'available',
@@ -253,7 +253,7 @@ test('Hindi chat and list translate informal greetings without browser models', 
   assert.equal(doc.querySelector('.contact-preview').textContent,'दोपहर में मिलते हैं');
 });
 
-test('sent messages keep the original above a translation in my language',async t=>{
+test('each account sees only its chosen language in bubbles and previews',async t=>{
   const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
     url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
   });
@@ -273,22 +273,35 @@ test('sent messages keep the original above a translation in my language',async 
   await tick();
   const doc=window.document;
   const sent=()=>doc.querySelectorAll('.outgoing .bubble');
-  assert.equal(sent()[0].firstChild.textContent,'hii');
-  assert.equal(sent()[0].querySelector('.sent-translation').textContent,'नमस्ते!');
-  assert.equal(sent()[1].textContent,'नमस्ते!');
-  assert.equal(sent()[2].querySelector('.sent-translation').textContent,'दोपहर में मिलते हैं');
-  assert.equal(sent()[3].textContent,'<unknown>');
-  assert.equal(sent()[4].querySelector('.sent-translation').textContent,'आप कैसे हैं?');
+  assert.deepEqual([...sent()].map(b=>b.textContent),['नमस्ते!','नमस्ते!','दोपहर में मिलते हैं','अनुवाद उपलब्ध नहीं है','आप कैसे हैं?']);
   assert.equal(doc.querySelector('.receipt').title,'Seen');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'आप कैसे हैं?');
   assert.equal(doc.querySelector('.outgoing [data-original]'),null);
-  me.lang='es';
-  data.version++;
-  await refresh();await tick();
-  assert.equal(sent()[0].querySelector('.sent-translation').textContent,'¡Hola!');
+  const example={id:6,from:me.id,lang:'hi',ts:Date.now(),text:'kya kr rhi ho'};
+  messages.push(example);
+  me.original=1;
   me.auto=0;
+  async function check(lang,expected){
+    me.lang=lang;
+    data.version++;
+    await refresh();await tick();
+    assert.equal([...sent()].at(-1).textContent,expected);
+    assert.equal(doc.querySelector('.contact-preview').textContent,expected);
+    assert.equal(doc.querySelector('.sent-translation,.original,[data-original]'),null);
+  }
+  await check('hi','तुम क्या कर रही हो?');
+  await check('es','¿Qué estás haciendo?');
+  await check('de','Was machst du?');
+  await check('fr','Que fais-tu ?');
+  await check('hi-Latn','kya kr rhi ho');
+  data.me={...peer,lang:'en',auto:0,original:1};
+  data.contacts=[me];
+  data.conversations={[me.id]:[example]};
   data.version++;
   await refresh();await tick();
-  assert.deepEqual([...sent()].map(b=>b.textContent),messages.map(m=>m.text));
+  assert.equal(doc.querySelector('.incoming .bubble').textContent,'What are you doing?');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'What are you doing?');
+  assert.equal(example.text,'kya kr rhi ho');
 });
 
 test('post, view and delete a text story',async t=>{

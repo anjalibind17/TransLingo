@@ -31,7 +31,7 @@ Sign in with the registered email and password. Older accounts without an email 
 1. Open the app in a normal window and a private window, or use separate browser profiles. Tabs in the same profile share a session.
 2. Create a different account in each window. Select English for one and Hindi for the other.
 3. In **Contacts**, enter the other username and send an invitation. Accept it under **Contacts** in the second window.
-4. Send a quick phrase. The receiving window checks for updates about every two seconds. Use **View original** to compare the two versions.
+4. Send a quick phrase. The receiving window checks for updates about every two seconds. Each account sees one version of sent and received messages in its selected language. If translation is unavailable, a localized notice appears instead.
 5. Select the profile avatar to change languages or sign out. Blocking a contact hides the conversation for both accounts and prevents further contact. There is no unblock control.
 
 ## Stories
