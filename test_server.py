@@ -33,7 +33,7 @@ class ChatTest(unittest.TestCase):
             data.update(email=email)
             if action == "register":
                 data["otp"] = self.otp(email,action)
-        client = HTTPConnection(*self.server.server_address, timeout=10)
+        client = HTTPConnection(*self.server.server_address, timeout=90 if action == "translate-local" else 10)
         client.request("POST", "/api/" + action, json.dumps(data), {
             "Content-Type": "application/json", "Cookie": self.cookies.get(who, "")})
         response = client.getresponse()
@@ -120,6 +120,27 @@ class ChatTest(unittest.TestCase):
         post("a", "login", 401, **creds)
         post("a", "login", **new)
 
+    @unittest.skipUnless((server.offline.EXTENDED / "model.bin").is_file() and
+                         (server.offline.MODEL / "model.bin").is_file(), "Local models not installed")
+    def test_local_both_directions(self):
+        for name, lang in [("alice", "av"), ("bob", "de")]:
+            self.post(name, "register", username=name, name=name, password="temporary-test", lang=lang)
+        self.post("alice", "invite", contact="bob")
+        self.post("bob", "accept", contact="alice")
+        self.post("bob", "translation-consent", contact="alice", allow=False)
+        with patch("server.translation.translate") as external:
+            self.post("bob", "send", contact="alice", text="What time does the bus arrive?", lang="de")
+            self.post("alice", "send", contact="bob", text="tum kal kaha ja rahe ho", lang="av")
+            for lang, script in [("av", "[А-Яа-я]"), ("ta", "[஀-௿]")]:
+                self.post("alice", "profile", name="alice", lang=lang, auto=True, original=False)
+                history = self.post("alice", "state")["conversations"]["@bob"]
+                self.assertEqual(len(history), 2)
+                for msg in history:
+                    data = self.post("alice", "translate-local", message=msg["id"])
+                    self.assertEqual(data["target"], lang)
+                    self.assertRegex(data["result"] or "", script)
+            external.assert_not_called()
+
     def test_translation_consent(self):
         post = self.post
         for name in ("alice", "bob"):
@@ -134,11 +155,32 @@ class ChatTest(unittest.TestCase):
         one = post("alice","state")
         self.assertFalse(one["contacts"][0]["onlineTranslation"])
         self.assertTrue(post("bob","state")["contacts"][0]["translationRequested"])
+        post("bob","send",contact="alice",text="Good morning",lang="en")
+        mid = post("alice","state")["conversations"]["@bob"][0]["id"]
+        post("alice","translate",403,message=mid)
+        with patch("server.offline.translate", return_value="नमस्ते") as local, patch("server.translation.translate") as online:
+            self.assertEqual(post("alice","translate-local",message=mid)["result"], "नमस्ते")
+            local.assert_called_once_with("Good morning", "en", "hi")
+            online.assert_not_called()
+            post("alice","translate-local",403,message=mid+1000)
+        post("alice","send",contact="bob",text="Can we visit the museum tomorrow?",lang="hi")
+        own = post("alice","state")["conversations"]["@bob"][-1]["id"]
+        post("alice","translate",403,message=own)
+        post("alice","translation-consent",contact="bob",allow=True,own=True)
+        self.assertTrue(post("alice","state")["contacts"][0]["translateOwn"])
+        post("alice","translate",403,message=mid)
+        post("bob","translate",403,message=own)
+        with patch("server.translation.translate",return_value="translated"):
+            self.assertEqual(post("alice","translate",message=own)["result"],"translated")
         post("bob","translation-consent",contact="alice",allow=True)
         both = post("alice","state",version=one["version"])
         self.assertTrue(both["contacts"][0]["onlineTranslation"])
+        with patch("server.translation.translate", return_value="नमस्ते") as translate:
+            self.assertEqual(post("alice","translate",message=mid)["result"], "नमस्ते")
+            translate.assert_called_once_with("Good morning", "hi")
         self.assertTrue(post("bob","state")["contacts"][0]["onlineTranslation"])
         post("alice","translation-consent",contact="bob",allow=False)
+        post("bob","translate",403,message=mid)
         self.assertFalse(post("bob","state")["contacts"][0]["onlineTranslation"])
         post("bob","profile",name="Bob",lang="ja",auto=True,original=False)
         self.assertEqual(post("bob","state")["me"]["lang"],"ja")

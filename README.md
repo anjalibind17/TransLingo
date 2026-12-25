@@ -7,10 +7,27 @@ Multi-user, one-to-one chat with a Python backend and a SQLite database.
 From this directory, use Python 3.11 or newer with SQLite and scrypt support.
 
 ```powershell
+python -m pip install -r requirements.txt
 python server.py
 ```
 
 Open http://127.0.0.1:8000 and choose **Create an account**. Stop the server with Ctrl+C. The backend serves the files in dist and creates chat.sqlite3 beside server.py. A static web server alone cannot run the app.
+
+### Default translation
+
+For additional languages including Avar, run `python setup_offline.py --extended` in the same environment. This downloads approximately 2.96 GB of [MADLAD-400 model data](https://huggingface.co/Nextcloud-AI/madlad400-3b-mt-ct2-int8). The server loads it on demand for language pairs outside the smaller model. First translation can take several seconds. Automatic language detection and low-resource translations can be inaccurate. Some targets still require online translation with consent.
+
+For local translation install `python -m pip install -r requirements-offline.txt` and run `python setup_offline.py` once. This downloads about 496 MB of [M2M100 model data](https://huggingface.co/jncraton/m2m100_418M-ct2-int8) under `.models`. Run the server with the same interpreter. The local model runs on the chat server without sending messages to a translation service. It is used for supported languages when online translation is off or unavailable. Roman Hindi recognition is approximate, and longer messages over 480 model tokens are skipped.
+
+The Python backend uses deep-translator's GoogleTranslator without a Cloud login or API key. It sends authorized messages to Google. If a request times out, returns unchanged text, or encounters a rate limit or unsupported language, the server tries the existing Google endpoint. Hinglish output uses that endpoint directly for romanization. Internet access is required for these requests.
+
+### Optional Google Cloud Translation
+
+On Windows run **Setup Cloud.cmd** from the project folder. Use a Google Cloud project with [billing and Cloud Translation enabled](https://docs.cloud.google.com/translate/docs/setup). The setup uses Application Default Credentials, tests a short sample, and saves only the project ID locally. With the project virtual environment, run the server using `.venv\Scripts\python.exe server.py`.
+
+For hosting, configure Application Default Credentials outside the source directory and set `GOOGLE_CLOUD_PROJECT` before starting the worker. The server uses the v3 API with automatic language detection. Authorized history and previews can incur charges. Successful translations are cached in memory for up to 512 distinct entries per worker. Reload the app after setup and restart the worker after changing projects.
+
+An explicitly configured Cloud project overrides deep-translator except for Hinglish output. Cloud errors do not trigger a second browser request to the unofficial endpoint. Local phrases and enabled browser models remain available.
 
 ### Test on a phone
 
@@ -30,15 +47,15 @@ Sign in with the registered email and password. Older accounts without an email 
 
 1. Open the app in a normal window and a private window, or use separate browser profiles. Tabs in the same profile share a session.
 2. Create a different account in each window. Select English for one and Hindi for the other.
-3. In **Contacts**, enter the other username and send an invitation. Accept it under **Contacts** in the second window.
-4. Send a quick phrase. The receiving window checks for updates about every two seconds. Each account sees one version of sent and received messages in its selected language. If translation is unavailable, a localized notice appears instead.
+3. Open **Contacts** and send a request by username. Accept it under **Contacts** in the second window. Both accounts can now search **Friends** by name or username and select a profile to open the chat.
+4. Send a quick phrase. The receiving window checks for updates about every two seconds. Each account sees one version of sent and received messages in its selected language. If translation is unavailable, the original message stays visible in the chat and preview.
 5. Select the profile avatar to change languages or sign out. Blocking a contact hides the conversation for both accounts and prevents further contact. There is no unblock control.
 
 ## Online translation
 
-The chat language picker uses a local snapshot of the 249 target codes listed at https://translate.googleapis.com/translate_a/l?client=gtx&hl=en plus Hinglish. The public demo and quick phrases cover six languages. Individual pairs can vary in quality and availability.
+The language menus offer English, Hindi, Tamil, French, Bengali, Marathi, Telugu, Gujarati, Punjabi and Hinglish. Older language codes are retained for existing profiles and messages.
 
-In each chat, both people must select **Set up Google translation → Allow for this chat**. If the button says **Waiting for approval**, the other person still needs to allow it. Changing your own language does not change the other person’s settings. After both approvals, browsers send free-form messages from that conversation, including past messages and previews, directly to Google for auto-detection and translation. Google receives the text and client IP. The browser omits cookies and referrers. When enabled, automatic detection applies to all messages with letters, even when the sender’s chosen language matches the target. Built-in phrases and browser models are fallbacks. Use **Retry translation** if a request fails. Hinglish uses Hindi romanization. Romanized Hindi may pass through English for Devanagari output.
+Choose **Translate my messages → Allow Google translation** to translate your own past and future messages automatically. Incoming messages are sent to Google only after both people agree. Existing mutual-only approvals stay unchanged until you opt in. The server expands common Roman Hindi abbreviations before translation. Fallback requests go directly from the browser to Google and share the client IP. The browser omits cookies and referrers. When enabled, automatic detection applies to all messages with letters, even when the sender’s chosen language matches the target. Built-in phrases and browser models are fallbacks. Use **Retry translation** if a request fails. Hinglish uses Hindi romanization. Romanized Hindi may pass through English for Devanagari output.
 
 Either participant can turn this off in Translation settings. Changes reach the other browser on its next successful sync. Cancelling requests cannot retract previously sent text. The unofficial Google endpoint can change, throttle or fail. Browser models and local phrases remain available as fallbacks. Avoid sensitive content. Reload the PythonAnywhere web app after pulling changes to apply the consent table, asset list and network policy.
 
@@ -54,7 +71,7 @@ Select **Forgot password?** and enter your registered email. Open the single-use
 
 ## Deleting messages
 
-Right-click a message or a conversation in the Messages list. **Delete for me** removes the selected message or conversation history from your account. **Delete for everyone** removes only messages you sent from both accounts. Confirm the action to apply it. New messages arriving after you open the menu are kept. Open **Contacts** to restart a cleared chat.
+Right-click a message or a conversation in the Messages list. **Delete for me** removes the selected message or conversation history from your account. **Delete for everyone** removes only messages you sent from both accounts. Confirm the action to apply it. New messages arriving after you open the menu are kept. Open **Friends** to restart a cleared chat.
 
 ## Scope
 

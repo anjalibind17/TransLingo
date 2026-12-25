@@ -3,6 +3,7 @@ import queue
 import smtplib
 import ssl
 import threading
+import tomllib
 import tkinter as tk
 from tkinter import ttk
 from pathlib import Path
@@ -23,6 +24,16 @@ ttk.Label(panel, wraplength=405, text="Use the Gmail account that will send veri
 ttk.Label(panel, text="Sender Gmail address").pack(anchor="w")
 email = ttk.Entry(panel, width=54)
 email.pack(fill="x", pady=5)
+config_path = Path(__file__).with_name("smtp.toml")
+replace = config_path.exists()
+if replace:
+    try:
+        current = tomllib.loads(config_path.read_text(encoding="utf-8-sig"))
+        if current.get("host") == "smtp.gmail.com":
+            email.insert(0, current.get("username", ""))
+        del current
+    except (OSError, ValueError):
+        pass
 ttk.Label(panel, text="16-character Google app password").pack(anchor="w")
 secret = ttk.Entry(panel, show="*", width=54)
 secret.pack(fill="x", pady=5)
@@ -38,7 +49,7 @@ results = queue.Queue()
 
 def connect(sender, password):
     try:
-        save_sender(Path(__file__).with_name("smtp.toml"), "smtp.gmail.com", 465, sender, sender, password)
+        save_sender(config_path, "smtp.gmail.com", 465, sender, sender, password, replace=replace)
     except FileExistsError:
         results.put((False, "smtp.toml already exists. It was left unchanged."))
     except smtplib.SMTPAuthenticationError as error:
@@ -48,6 +59,8 @@ def connect(sender, password):
             454: "Google temporarily limited sign-ins. Wait before trying again."
         }.get(error.smtp_code, "Check the sender address and Google app password.")
         results.put((False, f"Gmail login failed ({error.smtp_code}). {hint}"))
+    except smtplib.SMTPServerDisconnected:
+        results.put((False, "Gmail disconnected. Check the sender and app password, then retry."))
     except PermissionError:
         results.put((False, "Permission denied. Check access to the TransLingo folder and network."))
     except ssl.SSLError:
@@ -90,8 +103,11 @@ def start():
     poll()
 
 
-submit = ttk.Button(panel, text="Verify Gmail login and save", command=start)
+submit = ttk.Button(panel, text="Verify and replace existing email settings" if replace else "Verify Gmail login and save", command=start)
 submit.pack(fill="x")
 root.bind("<Return>", lambda event: submit.invoke())
-email.focus_set()
+if email.get():
+    secret.focus_set()
+else:
+    email.focus_set()
 root.mainloop()

@@ -10,6 +10,8 @@ import time
 import smtplib
 import ssl
 import tomllib
+import translation
+import offline
 from email.message import EmailMessage
 from contextlib import closing
 from http.cookies import SimpleCookie
@@ -283,7 +285,8 @@ def snapshot(db, uid, version):
     stamp = f"{uid}/{me['revision']}"
     if version == stamp:
         return {}
-    result = dict(me=dict(me), contacts=[], requests=[], pending=[], conversations={}, version=stamp)
+    result = dict(me=dict(me), contacts=[], requests=[], pending=[], conversations={}, version=stamp,
+                  serverTranslation=True, offlineTranslation=offline.available())
     result["me"]["verified"] = bool(db.execute("SELECT 1 FROM identities WHERE uid=?", (uid,)).fetchone())
     for row in db.execute("""
         SELECT u.id,u.username,u.name,u.lang,l.sender,l.status FROM links l
@@ -291,9 +294,11 @@ def snapshot(db, uid, version):
         WHERE l.a=? OR l.b=?""", (uid, uid, uid)):
         user = dict(row)
         if user.pop("status") == "accepted":
-            decisions = dict(db.execute("""
-                SELECT uid,allowed FROM translation_consent
-                WHERE (uid=? AND peer=?) OR (uid=? AND peer=?)""", (uid, user["id"], user["id"], uid)))
+            choices = db.execute("""
+                SELECT uid,allowed,own FROM translation_consent
+                WHERE (uid=? AND peer=?) OR (uid=? AND peer=?)""", (uid, user["id"], user["id"], uid)).fetchall()
+            decisions = {who: allowed for who, allowed, own in choices}
+            user["translateOwn"] = any(who == uid and allowed and own for who, allowed, own in choices)
             user["translationConsent"] = decisions.get(uid)
             user["translationRequested"] = decisions.get(user["id"]) == 1
             user["onlineTranslation"] = decisions.get(uid) == decisions.get(user["id"]) == 1
@@ -345,8 +350,8 @@ def change(db, uid, action, data):
         elif action == "translation-consent" and link and link["status"] == "accepted":
             if type(data.get("allow")) is not bool:
                 raise Error(400, "Choose whether to allow online translation.")
-            db.execute("INSERT OR REPLACE INTO translation_consent(uid,peer,allowed) VALUES(?,?,?)",
-                       (uid, peer, data["allow"]))
+            db.execute("INSERT OR REPLACE INTO translation_consent(uid,peer,allowed,own) VALUES(?,?,?,?)",
+                       (uid, peer, data["allow"], data["allow"] and data.get("own") is True))
         elif action == "block" and link and link["status"] != "blocked":
             db.execute("DELETE FROM translation_consent WHERE (uid=? AND peer=?) OR (uid=? AND peer=?)",
                        (uid, peer, peer, uid))
@@ -479,7 +484,7 @@ def dispatch(database, action, data, cookie, origin):
             return authenticate(db, action, data)
         cookies = SimpleCookie(cookie)
         sid = digest(cookies["sid"].value if "sid" in cookies else "")
-        db.execute("BEGIN" if action in ("state","story-list") else "BEGIN IMMEDIATE")
+        db.execute("BEGIN" if action in ("state","story-list","translate","translate-local") else "BEGIN IMMEDIATE")
         session = db.execute("SELECT uid FROM sessions WHERE id=? AND expires>?", (sid, time.time())).fetchone()
         if action == "logout":
             db.execute("DELETE FROM sessions WHERE id=?", (sid,))
@@ -487,6 +492,38 @@ def dispatch(database, action, data, cookie, origin):
             return {}, ""
         if not session or data.get("account", session[0]) != session[0]:
             raise Error(401, "Sign in again.")
+        if action in ("translate", "translate-local"):
+            uid = session[0]
+            mid = data.get("message")
+            if type(mid) is not int or not 0 < mid < 2**63:
+                raise Error(400, "Invalid message")
+            if action == "translate-local":
+                row = db.execute("""
+                    SELECT m.text, m.lang AS source, u.lang AS target FROM messages m
+                    JOIN users u ON u.id=? AND u.id IN (m.a,m.b)
+                    JOIN links l ON l.a=m.a AND l.b=m.b AND l.status='accepted'
+                    WHERE m.id=? AND (m.hidden & CASE WHEN m.a=u.id THEN 1 ELSE 2 END)=0
+                """, (uid, mid)).fetchone()
+                if not row:
+                    raise Error(403, "Translation unavailable")
+                db.commit()
+                return {"result": offline.translate(row["text"], row["source"], row["target"]),
+                        "target": row["target"]}, None
+            row = db.execute("""
+                SELECT m.text,u.lang FROM messages m
+                JOIN users u ON u.id=? AND u.id IN (m.a,m.b)
+                JOIN links l ON l.a=m.a AND l.b=m.b AND l.status='accepted'
+                JOIN translation_consent x ON x.uid=u.id AND x.allowed=1
+                    AND x.peer=CASE WHEN m.a=u.id THEN m.b ELSE m.a END
+                LEFT JOIN translation_consent y ON y.uid=x.peer AND y.peer=x.uid
+                WHERE m.id=? AND (m.hidden & CASE WHEN m.a=u.id THEN 1 ELSE 2 END)=0
+                    AND (y.allowed=1 OR (x.own=1 AND m.sender=u.id))
+            """, (uid, mid)).fetchone()
+            if not row:
+                raise Error(403, "Translation unavailable")
+            db.commit()
+            return {"result": translation.translate(row["text"], row["lang"]),
+                    "target": row["lang"], "cloud": translation.uses_cloud(row["lang"])}, None
         if action.startswith("story-"):
             result = stories(db, session[0], action, data)
         elif action == "recovery":
@@ -570,6 +607,8 @@ def initialize_database(database, *, hosted=False):
             CREATE TRIGGER IF NOT EXISTS clean_views AFTER DELETE ON stories
                 BEGIN DELETE FROM story_views WHERE story=OLD.id; END;
         """)
+        if "own" not in {row[1] for row in db.execute("PRAGMA table_info(translation_consent)")}:
+            db.execute("ALTER TABLE translation_consent ADD COLUMN own INTEGER NOT NULL DEFAULT 0")
         if "username" not in {row[1] for row in db.execute("PRAGMA table_info(users)")}:
             db.execute("ALTER TABLE users ADD COLUMN username TEXT")
         db.execute("UPDATE users SET username=id WHERE username IS NULL")

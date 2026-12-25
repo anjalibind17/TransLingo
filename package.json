@@ -1,0 +1,1 @@
+{"name":"translingo","private":true,"devDependencies":{"jsdom":"26.1.0"},"dependencies":{"@google-cloud/translate":"^10.4.2"}}

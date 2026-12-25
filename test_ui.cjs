@@ -2,6 +2,8 @@ const { JSDOM } = require('jsdom');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
+const languageChoices=['English','Hindi','Tamil','French','Bengali','Marathi','Telugu','Gujarati','Punjabi','Hinglish'];
+const optionNames=select=>Array.from(select.options,o=>o.text);
 const catalog=JSON.parse(fs.readFileSync('dist/languages.json','utf8'));
 const appSource=`const appFetch=window.fetch;
 window.fetch=(url,opts)=>url==='/languages.json'?Promise.resolve({ok:true,json:async()=>(${JSON.stringify(catalog)})}):appFetch(url,opts);
@@ -76,17 +78,24 @@ test('registration, invitations, translated messages and replies', async t => {
   el('home-link').click();
   assert.equal(el('contact-page').hidden,true);
   assert.equal(el('landing').hidden,false);
-  el('demo-language').value='hi-Latn';
+  assert.deepEqual(optionNames(el('demo-language')),languageChoices);
+  assert.deepEqual(optionNames(el('auth').elements.lang),languageChoices);
+  for(const [code,greeting] of Object.entries({bn:'নমস্কার!',mr:'नमस्कार!',ta:'வணக்கம்!',te:'నమస్కారం!',gu:'નમસ્તે!',pa:'ਸਤ ਸ੍ਰੀ ਅਕਾਲ!','hi-Latn':'Namaste!'})){
+    el('demo-language').value=code;
+    el('demo-language').onchange();
+    assert.ok(el('demo-messages').textContent.includes(greeting));
+  }
+  el('demo-language').value='hi';
   el('demo-language').onchange();
-  assert.match(el('demo-messages').textContent,/Namaste! Aap kaise hain/);
+  assert.match(el('demo-messages').textContent,/नमस्ते! आप कैसे हैं/);
   assert.equal(phraseTranslate('Aap kaise hain?', 'en'),'How are you?');
   assert.equal(phraseTranslate('नमस्ते!', 'hi-Latn'),'Namaste!');
   assert.equal(detect('Kal milte hain!', 'en'),'hi-Latn');
-  el('demo-language').value='es';
+  el('demo-language').value='fr';
   el('demo-language').onchange();
-  assert.match(el('demo-messages').textContent,/Cómo estás/);
+  assert.match(el('demo-messages').textContent,/Comment vas-tu/);
   window.document.querySelector('[data-phrase="8"]').click();
-  assert.match(el('demo-messages').textContent,/Hasta mañana/);
+  assert.match(el('demo-messages').textContent,/À demain/);
   el('demo-stories').click();
   assert.equal(el('demo-slide').hidden,false);
   el('demo-next').click();
@@ -213,6 +222,90 @@ test('registration, invitations, translated messages and replies', async t => {
   assert.equal(doc.querySelector('.outgoing time').textContent,new window.Date(1700000000000).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}));
 });
 
+test('Friends distinguishes duplicate names, reopens cleared chats and updates after acceptance',async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'http://127.0.0.1:8000/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const doc=window.document,el=id=>doc.getElementById(id);
+  el('modal').showModal=function(){this.open=true};
+  el('modal').close=function(){this.open=false};
+  const contacts=['first','second'].map((name,i)=>({
+    id:'id'+i,name:'A',username:'@'+name,lang:i?'hi':'en',cleared:true
+  }));
+  const third={id:'id2',name:'B',username:'@third',lang:'ta'};
+  const data={version:1,me:{id:'id3',username:'@me',lang:'en',name:'Me'},
+    contacts,conversations:{id0:[],id1:[]},requests:[],pending:[]};
+  window.fetch=async(url,options)=>{
+    if(url==='/api/invite'){
+      assert.equal(JSON.parse(options.body).contact,'@third');
+      data.pending.push(third);
+      data.version++;
+    }
+    return {ok:true,status:200,json:async()=>structuredClone(data)};
+  };
+  const refresh=window.eval(appSource+'\n;refresh');
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick();
+  el('nav-friends').click();
+  assert.equal(el('modal-title').textContent,'Friends');
+  assert.equal(el('invite-form'),null);
+  assert.equal(el('friend-count').textContent,'2');
+  assert.match(el('friend-list').textContent,/@first/);
+  el('friend-search').value='@second';
+  el('friend-search').dispatchEvent(new window.Event('input'));
+  assert.equal(doc.querySelectorAll('[data-friend]').length,1);
+  doc.querySelector('[data-friend]').click();
+  assert.equal(el('chat-name').textContent,'A · @second');
+  el('nav-contacts').click();
+  assert.equal(el('modal-title').textContent,'Contacts');
+  assert.equal(el('invite-form').querySelector('button').textContent,'Send invitation');
+  assert.equal(el('friend-list'),null);
+  assert.doesNotMatch(el('modal-content').textContent,/@first|@second/);
+  el('peer').value='@third';
+  el('invite-form').querySelector('button').click();
+  await tick();
+  assert.match(el('invite-result').textContent,/@third/);
+  el('modal').close();
+  el('friends-open').click();
+  assert.doesNotMatch(el('friend-list').textContent,/@third/);
+  data.contacts.push(data.pending.pop());
+  data.conversations.id2=[];
+  data.version++;
+  await refresh();
+  assert.match(el('friend-list').textContent,/@third/);
+  assert.equal(el('friend-count').textContent,'3');
+  doc.querySelector('[data-friend=id2]').click();
+  assert.equal(el('chat-name').textContent,'B');
+});
+
+test('standalone dust and dost stay distinct in both directions and in previews',async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'http://127.0.0.1:8000/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const peer={id:'@sam',username:'@sam',name:'Sam',lang:'fr',translationConsent:1,onlineTranslation:true};
+  const me={id:'@me',username:'@me',name:'Me',lang:'mr'};
+  const messages=['Dust!','dost','dust'].map((text,i)=>({
+    text,id:i+1,from:i===2?me.id:peer.id,lang:'mr',ts:Date.now()
+  }));
+  const data={version:1,me,contacts:[peer],requests:[],pending:[],conversations:{'@sam':messages}};
+  window.fetch=async()=>({ok:true,status:200,json:async()=>structuredClone(data)});
+  const local=window.eval(appSource+'\n;localTranslation');
+  await new Promise(resolve=>setImmediate(resolve));
+  const doc=window.document;
+  assert.deepEqual([...doc.querySelectorAll('.bubble')].map(b=>b.textContent),['धूळ!','मित्र','धूळ']);
+  assert.equal(doc.querySelector('.contact-preview').textContent,'धूळ');
+  const targets={en:'dust',hi:'धूल',ta:'தூசி',fr:'poussière',bn:'ধুলো',mr:'धूळ',te:'దుమ్ము',gu:'ધૂળ',pa:'ਧੂੜ','hi-Latn':'dhool'};
+  for(const [lang,word] of Object.entries(targets)){
+    assert.equal(local('dust',lang,lang).text,word);
+    assert.equal(local(word,lang,'en').text,'dust');
+  }
+  assert.equal(local('friend','en','hi-Latn').text,'dost');
+  assert.equal(local('dost','hi','en').text,'friend');
+  assert.equal(local('dust the table','en','hi'),undefined);
+});
+
 test('Hindi chat and list translate informal greetings without browser models', async t=>{
   const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
     url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
@@ -228,7 +321,7 @@ test('Hindi chat and list translate informal greetings without browser models', 
   await new Promise(resolve=>setImmediate(resolve));
   const doc=window.document;
   const bubbles=()=>[...doc.querySelectorAll('.incoming .bubble')].map(el=>el.firstChild.textContent);
-  assert.deepEqual(bubbles(),['नमस्ते!','नमस्ते!','नमस्ते! आप कैसे हैं?','अनुवाद उपलब्ध नहीं है','नमस्ते!']);
+  assert.deepEqual(bubbles(),['नमस्ते!','नमस्ते!','नमस्ते! आप कैसे हैं?','high','नमस्ते!']);
   assert.equal(doc.querySelector('.contact-preview').textContent,'नमस्ते!');
   assert.equal(doc.getElementById('original-5'),null);
   assert.equal(detect('Hii!!','hi'),'en');
@@ -257,7 +350,7 @@ test('Hindi chat and list translate informal greetings without browser models', 
   assert.equal(doc.querySelector('.contact-preview').textContent,'दोपहर में मिलते हैं');
 });
 
-test('each account sees only its chosen language in bubbles and previews',async t=>{
+test('chat uses the chosen language and preserves text when translation fails',async t=>{
   const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
     url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
   });
@@ -277,7 +370,7 @@ test('each account sees only its chosen language in bubbles and previews',async 
   await tick();
   const doc=window.document;
   const sent=()=>doc.querySelectorAll('.outgoing .bubble');
-  assert.deepEqual([...sent()].map(b=>b.textContent),['नमस्ते!','नमस्ते!','दोपहर में मिलते हैं','अनुवाद उपलब्ध नहीं है','आप कैसे हैं?']);
+  assert.deepEqual([...sent()].map(b=>b.textContent),['नमस्ते!','नमस्ते!','दोपहर में मिलते हैं','<unknown>','आप कैसे हैं?']);
   assert.equal(doc.querySelector('.receipt').title,'Seen');
   assert.equal(doc.querySelector('.contact-preview').textContent,'आप कैसे हैं?');
   assert.equal(doc.querySelector('.outgoing [data-original]'),null);
@@ -298,6 +391,13 @@ test('each account sees only its chosen language in bubbles and previews',async 
   await check('de','Was machst du?');
   await check('fr','Que fais-tu ?');
   await check('hi-Latn','kya kr rhi ho');
+  Object.assign(peer,{lang:'en',translationConsent:1,onlineTranslation:false});
+  messages.push({...example,id:7,lang:'hi-Latn',text:'kya kr rhi ho tum'});
+  await check('en','What are you doing?');
+  assert.equal(sent()[6].closest('.message-row').querySelector('.translation-action'),null);
+  assert.match(doc.getElementById('translate-prompt').textContent,/Translate my messages/);
+  messages.push({...example,id:8,lang:'en',text:'Kya kar rahe hain aap?'});
+  await check('en','What are you doing?');
   data.me={...peer,lang:'en',auto:0,original:1};
   data.contacts=[me];
   data.conversations={[me.id]:[example]};
@@ -308,6 +408,77 @@ test('each account sees only its chosen language in bubbles and previews',async 
   assert.equal(example.text,'kya kr rhi ho');
 });
 
+test('incoming Hinglish uses local Tamil translation in chat and preview without Google',async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'http://127.0.0.1:8000/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const peer={id:'@a',username:'@a',name:'A',lang:'hi',translationConsent:0,onlineTranslation:false};
+  const messages=['kaisi ho','kya kr rhi ho aaj kal'].map((text,i)=>({
+    id:i+1,from:peer.id,lang:'hi',ts:Date.now(),text
+  }));
+  const data={version:1,offlineTranslation:true,serverTranslation:true,
+    me:{id:'@me',username:'@me',name:'Me',lang:'ta'},
+    contacts:[peer],requests:[],pending:[],conversations:{'@a':messages}};
+  const calls=[],answer='இந்த நாட்களில் நீங்கள் என்ன செய்கிறீர்கள்?';
+  window.fetch=async(url,options)=>{
+    if(url==='/api/state')return {ok:true,json:async()=>data};
+    calls.push([url,JSON.parse(options.body)]);
+    return {ok:true,json:async()=>({result:answer})};
+  };
+  window.eval(appSource);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[['/api/translate-local',{message:2,account:'@me'}]]);
+  const doc=window.document;
+  assert.deepEqual([...doc.querySelectorAll('.incoming .bubble')].map(b=>b.textContent),['எப்படி இருக்கிறீர்கள்?',answer]);
+  assert.equal(doc.querySelector('.contact-preview').textContent,answer);
+  assert.equal(doc.querySelector('.translation-action'),null);
+});
+
+test('both directions follow the reader language across history, new messages and previews',async t=>{
+  const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
+    url:'http://127.0.0.1:8000/',runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  const doc=window.document,el=id=>doc.getElementById(id);
+  el('modal').close=function(){this.open=false};
+  const me={id:'@me',name:'Me',username:'@me',lang:'av'};
+  const peer={id:'@s',name:'S',username:'@s',lang:'de',translationConsent:1,translateOwn:true,onlineTranslation:false};
+  const messages=['hii',"kaisi ho'",'What time does the bus arrive?','Please call me later.'].map((text,i)=>({
+    text,from:i===3?me.id:peer.id,id:i+1,lang:i===3?'av':'de',ts:Date.now()
+  }));
+  const state={version:1,me,contacts:[peer],pending:[],requests:[],conversations:{'@s':messages},
+    offlineTranslation:true,serverTranslation:true};
+  const calls=[];
+  window.fetch=async(url,options)=>{
+    const body=JSON.parse(options.body);
+    let result;
+    if(url==='/api/state')result=structuredClone(state);
+    else if(url==='/api/profile'){me.lang=body.lang;state.version++;result={}}
+    else{
+      calls.push([url,body.message,me.lang]);
+      result={target:me.lang,result:me.lang+' '+body.message};
+    }
+    return {ok:true,status:200,json:async()=>result};
+  };
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const refresh=window.eval(appSource+'\n;refresh');
+  await tick();
+  const bubbles=()=>[...doc.querySelectorAll('.bubble')].map(b=>b.textContent);
+  assert.deepEqual(bubbles(),['ВорчӀами!','Мун щабула?','av 3','av 4']);
+  el('my-language').value='fr';
+  await el('my-language').onchange({target:el('my-language')});
+  await tick();
+  assert.deepEqual(bubbles(),['Salut !','Comment vas-tu ?','fr 3','fr 4']);
+  messages.push({...messages[2],id:5,text:'I left it near the door.'});
+  state.version++;
+  await refresh();await tick();
+  assert.equal(bubbles().at(-1),'fr 5');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'fr 5');
+  assert.equal(peer.lang,'de');
+  assert.ok(calls.every(([url,id])=>url===(id===4?'/api/translate':'/api/translate-local')));
+});
+
 test('online mode detects arbitrary text only after mutual consent, and stops after withdrawal',async t=>{
   const {window}=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{
     url:'https://translingo.pythonanywhere.com/',runScripts:'outside-only'
@@ -316,7 +487,7 @@ test('online mode detects arbitrary text only after mutual consent, and stops af
   const me={id:'@me',username:'@me',name:'Me',lang:'es'};
   const peer={id:'@s',username:'@s',name:'S',lang:'es',translationConsent:null,onlineTranslation:false};
   const text='kal library mein meri blue bottle le aana';
-  const list=[{id:1,from:peer.id,text,lang:'es',ts:Date.now()}];
+  const list=[{id:1,from:me.id,text,lang:'hi',ts:Date.now()}];
   const state={version:1,me,contacts:[peer],requests:[],pending:[],conversations:{'@s':list}};
   const calls=[];
   const reply=data=>({ok:true,status:200,json:async()=>structuredClone(data)});
@@ -341,6 +512,19 @@ test('online mode detects arbitrary text only after mutual consent, and stops af
   el('allow-translation').click();
   await tick();
   assert.equal(calls.length,0);
+  assert.equal(doc.querySelector('.outgoing .bubble').textContent,text);
+  assert.equal(doc.querySelector('.contact-preview').textContent,text);
+  assert.match(doc.querySelector('.translation-action').textContent,/Translate my messages/);
+  peer.translateOwn=true;
+  list.unshift({...list[0],id:3,from:peer.id,text:'private incoming text',lang:'hi'});
+  state.version++;
+  await refresh();await tick();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].options.body.get('q'),text);
+  assert.equal(doc.querySelector('.outgoing .bubble').textContent,'Trae mi botella azul mañana.');
+  assert.equal(doc.querySelector('.incoming .bubble').textContent,'private incoming text');
+  list.shift();
+  calls.length=0;
   peer.onlineTranslation=true;
   state.version++;
   await refresh();await tick();
@@ -386,7 +570,7 @@ test('language search, consent prompt, and automatic translation across new lang
     }
     calls.push(url);
     if(calls.length===1)return {ok:false,status:503};
-    if(url.endsWith('tl=ja'))return reply([[['窓側の席を取っておいてください。']],null,'en']);
+    if(url.endsWith('tl=mr'))return reply([[['खिडकीजवळची जागा राखून ठेवा.']],null,'en']);
     return reply([[['खिड़की के पास सीट रखना।'],[null,null,'khidki ke paas seat rakhna.']],null,'en']);
   };
   const doc=window.document,el=id=>doc.getElementById(id);
@@ -395,26 +579,29 @@ test('language search, consent prompt, and automatic translation across new lang
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   window.eval(appSource);
   await tick();
-  assert.equal(el('my-language').options.length,250);
-  el('language-search').value='Japanese';
+  assert.deepEqual(optionNames(el('my-language')),languageChoices);
+  el('settings-button').click();
+  assert.deepEqual(optionNames(el('profile-language')),languageChoices);
+  el('modal').close();
+  el('language-search').value='Marathi';
   el('language-search').oninput();
   assert.equal(el('my-language').options.length,2);
-  el('my-language').value='ja';
+  el('my-language').value='mr';
   el('my-language').dispatchEvent(new window.Event('change'));
   await tick();
   assert.equal(calls.length,0);
   assert.equal(el('modal').open,true);
   el('allow-translation').click();
   await tick();
-  assert.match(calls[0],/sl=auto&tl=ja/);
+  assert.match(calls[0],/sl=auto&tl=mr/);
   doc.querySelector('.translation-action').click();
   await tick();
-  assert.equal(doc.querySelector('.bubble').textContent,'窓側の席を取っておいてください。');
-  el('my-language').value='hi-Latn';
+  assert.equal(doc.querySelector('.bubble').textContent,'खिडकीजवळची जागा राखून ठेवा.');
+  el('my-language').value='hi';
   el('my-language').dispatchEvent(new window.Event('change'));
   await tick();
-  assert.equal(doc.querySelector('.bubble').textContent,'khidki ke paas seat rakhna.');
-  assert.equal(doc.querySelector('.contact-preview').textContent,'khidki ke paas seat rakhna.');
+  assert.equal(doc.querySelector('.bubble').textContent,'खिड़की के पास सीट रखना।');
+  assert.equal(doc.querySelector('.contact-preview').textContent,'खिड़की के पास सीट रखना।');
 });
 
 test('online translation cancels outstanding and queued work when permission is withdrawn',async t=>{
@@ -448,10 +635,15 @@ test('post, view and delete a text story',async t=>{
   window.fetch=async(url,options)=>{
     const data=JSON.parse(options.body);
     let result={};
-    if(url==='/api/state')result={version:1,me:{id:'@me',username:'@me',name:'Me',lang:'en'},contacts:[],requests:[],pending:[],conversations:{}};
+    if(url==='/api/state')result={version:1,me:{id:'@me',username:'@me',name:'Me',lang:'en'},
+      contacts:[{id:'@sam',username:'@sam123',name:'Sam',lang:'en'}],requests:[],pending:[],conversations:{'@sam':[]}};
     if(url==='/api/story-list')result={items:structuredClone(items)};
     if(url==='/api/story-post')items=[{owner:'@me',id:1,created:Date.now(),name:'Me',body:data.text,theme:data.theme}];
-    if(url==='/api/story-open')result={...items[0],viewers:[]};
+    if(url==='/api/story-open'){
+      const item=items.find(s=>s.id===data.id);
+      item.viewed=true;
+      result={...item,viewers:[]};
+    }
     if(url==='/api/story-delete')items=[];
     return {ok:true,status:200,json:async()=>result};
   };
@@ -482,15 +674,26 @@ test('post, view and delete a text story',async t=>{
   assert.equal(items.length,0);
   assert.ok(window.document.querySelector('.story-empty'));
   assert.equal(el('story-shortcuts').childElementCount,0);
-  el('modal').close();
-  items=[{owner:'@sam',id:2,name:'Sam',body:'Hi',theme:1,created:Date.now()}];
+  items=[{owner:'@sam',id:3,name:'Sam',body:'Hi',theme:1,created:Date.now()},
+         {owner:'@sam',id:2,name:'Sam',body:'Earlier',viewed:true,theme:1,created:Date.now()-5000}];
   window.dispatchEvent(new window.Event('chat-state'));
   await tick();
-  el('story-shortcuts').querySelector('.fresh').click();
+  assert.equal(el('story-list').querySelectorAll('.friend-row').length,1);
+  assert.match(el('story-list').textContent,/@sam123/);
+  assert.match(el('story-list').textContent,/New · 2 stories/);
+  el('story-search').value='unknown';
+  el('story-search').oninput();
+  assert.ok(el('story-list').querySelector('.story-empty'));
+  el('story-search').value='@sam';
+  el('story-search').oninput();
+  el('story-list').querySelector('.fresh').click();
   await tick();
   assert.equal(el('slide').textContent,'Hi');
   assert.equal(el('story-shortcuts').querySelector('.fresh'),null);
   assert.equal(el('remove-story'),null);
+  el('story-back').click();
+  await tick();
+  assert.equal(el('story-list').querySelector('.fresh'),null);
 });
 
 test('reset link shows only new password fields and submits token', async t=>{
@@ -516,4 +719,32 @@ test('reset link shows only new password fields and submits token', async t=>{
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(request.token,token);
   assert.equal(el('submit').textContent,'Sign in');
+});
+
+test('server translation uses message ID and respects denial',async t=>{
+  const {window}=new JSDOM('',{runScripts:'outside-only'});
+  t.after(()=>window.close());
+  const translator=window.eval(fs.readFileSync('dist/translate.js','utf8')+'\n;createOnlineTranslator()');
+  translator.sync({serverTranslation:true,me:{id:'one',lang:'es'},
+    contacts:[{id:'two',translationConsent:1,onlineTranslation:true}],
+    conversations:{two:[{id:1,text:'Hello'},{id:2,text:'Bye'}]}});
+  const calls=[];
+  window.fetch=async(url,options)=>{
+    calls.push([url,JSON.parse(options.body)]);
+    return {ok:calls.length===1,json:async()=>({result:'Hola'})};
+  };
+  assert.equal(await translator.lookup('two','Hello','es'),'Hola');
+  assert.equal(await translator.lookup('two','Bye','es'),null);
+  assert.deepEqual(calls,[1,2].map(message=>['/api/translate',{account:'one',message}]));
+  translator.sync({serverTranslation:true,me:{id:'one',lang:'fr'},
+    contacts:[{id:'two',translationConsent:1,onlineTranslation:true}],
+    conversations:{two:[{id:1,text:'Hello'},{id:2,text:'Bye'}]}});
+  const urls=[];
+  window.fetch=async url=>{
+    urls.push(url);
+    return {ok:true,json:async()=>({cloud:true,result:urls.length===1?'Hello':null})};
+  };
+  assert.equal(await translator.lookup('two','Hello','fr'),'Hello');
+  assert.equal(await translator.lookup('two','Bye','fr'),null);
+  assert.deepEqual(urls,['/api/translate','/api/translate']);
 });

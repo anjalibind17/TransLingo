@@ -43,8 +43,16 @@
  $('quick-story').onclick=compose;
 
  function openList(){
-   screen('Stories','<button id="add-story"><span>+</span>Add story</button><div id="story-list"></div>');
+   screen('Stories',`
+     <button id="add-story"><span>+</span>Add story</button>
+     <div id="my-stories"></div>
+     <h3 id="story-friends-title">Friends’ stories</h3>
+     <div class="friend-search" id="story-search-box" hidden>${svg('search')}
+       <input type="search" id="story-search" aria-label="Search friends’ stories" placeholder="Search by name or @username" autocomplete="off">
+     </div>
+     <div id="story-list" aria-labelledby="story-friends-title"></div>`);
    $('add-story').onclick=compose;
+   $('story-search').oninput=renderList;
    renderList();
    sync();
  }
@@ -78,20 +86,32 @@
      return button;
    }));
  }
+ function storyRow({newest,label,fresh,target,count,own},username){
+   const row=document.createElement('button');
+   row.className='friend-row story-row'+(fresh?' fresh':'');
+   row.innerHTML='<span class="avatar story-ring" aria-hidden="true">'+esc(initials(newest.name))+'</span>'+
+     '<span class="friend-info"><strong dir="auto">'+esc(label)+'</strong><span>'+esc(username)+'</span></span>'+
+     '<span class="story-summary"><span>'+(fresh?'New · ':'')+count+(count===1?' story':' stories')+
+     '</span><small>'+esc(stamp(newest.created))+'</small></span><b aria-hidden="true">›</b>';
+   row.onclick=()=>view(target);
+   return row;
+ }
  function renderList(){
-   const list=$('story-list');
-   list.replaceChildren();
-   const sorted=storyGroups();
-   for(const {newest,label,fresh,target,count} of sorted){
-     const row=document.createElement('button');
-     row.className='story-row'+(fresh?' fresh':'');
-     row.innerHTML='<span class="story-ring">'+esc(initials(newest.name))+'</span><span><strong>'+
-       esc(label)+'</strong><small>'+count+' update'+(count>1?'s':'')+
-       ' · '+esc(stamp(newest.created))+'</small></span><b>›</b>';
-     row.onclick=()=>view(target);
-     list.append(row);
+   const list=$('story-list'),groups=storyGroups();
+   const own=groups.find(g=>g.own),friends=groups.filter(g=>!g.own);
+   $('my-stories').replaceChildren(...(own?[storyRow(own,viewer().username)]:[]));
+   $('story-friends-title').textContent='Friends’ stories ('+friends.length+')';
+   const query=$('story-search').value.trim().toLowerCase();
+   $('story-search-box').hidden=!friends.length&&!query;
+   const names=new Map(state.contacts.map(c=>[c.id,c.username]));
+   const rows=[];
+   for(const group of friends){
+     const username=names.get(group.newest.owner)||'';
+     if(query&&![group.label,username].some(value=>value.toLowerCase().includes(query)))continue;
+     rows.push(storyRow(group,username));
    }
-   if(!sorted.length)list.innerHTML='<p class="story-empty">No stories yet</p>';
+   list.replaceChildren(...rows);
+   if(!rows.length)list.innerHTML='<p class="story-empty">'+(friends.length?'No matching friends.':'No stories from friends yet.')+'</p>';
  }
 
  async function encodePhoto(file){

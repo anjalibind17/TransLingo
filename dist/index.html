@@ -15,7 +15,7 @@
       <div class="intro">
         <div class="intro-label"><span data-icon="globe"></span> Multilingual messaging</div>
         <h1>Your words.<br><em>Their language.</em></h1>
-        <p>Write in your language. Friends can read in theirs. Choose from 250 language options for online translation and share stories that last 24 hours.</p>
+        <p>Write in your language. Friends can read in theirs. Choose from 10 languages and share stories that last 24 hours.</p>
         <div class="intro-actions"><a class="join-link" href="#sign-up">Create an account <span data-icon="back"></span></a><button id="try-demo">Try the demo</button></div>
       </div>
       <section id="preview" aria-label="Interactive preview" tabindex="-1">
@@ -91,11 +91,15 @@
   </section>
   <main class="workspace hide-details" hidden>
     <nav class="rail" aria-label="Main navigation">
-      <button class="rail-btn active" id="nav-chat" aria-label="Messages" title="Messages"><span data-icon="chat"></span></button>
-      <button class="rail-btn" id="stories" aria-label="Stories" title="Stories"><span class="story-orbit"></span></button>
-      <button class="rail-btn" id="nav-contacts" aria-label="Contacts" title="Contacts"><span data-icon="users"></span></button>
-      <button class="rail-btn" id="nav-language" aria-label="Languages" title="Languages"><span data-icon="language"></span></button>
-      <div class="rail-bottom"><button class="rail-btn" id="nav-help" aria-label="Help" title="Help"><span data-icon="help"></span></button><button class="rail-btn" id="nav-settings" aria-label="Settings" title="Settings"><span data-icon="settings"></span></button></div>
+      <button class="rail-btn active" id="nav-chat" aria-label="Messages" title="Messages"><span data-icon="chat"></span><span class="rail-label">Messages</span></button>
+      <button class="rail-btn" id="stories" aria-label="Stories" title="Stories"><span class="story-orbit"></span><span class="rail-label">Stories</span></button>
+      <button class="rail-btn" id="nav-contacts" aria-label="Contacts" title="Contacts" aria-haspopup="dialog"><span data-icon="userPlus"></span><span class="rail-label">Contacts</span></button>
+      <button class="rail-btn" id="nav-friends" aria-haspopup="dialog" aria-label="Friends" title="Friends"><span data-icon="users"></span><span class="rail-label">Friends</span></button>
+      <button class="rail-btn" id="nav-language" aria-label="Languages" title="Languages"><span data-icon="language"></span><span class="rail-label">Languages</span></button>
+      <div class="rail-bottom">
+        <button class="rail-btn" id="nav-help" aria-label="Help" title="Help"><span data-icon="help"></span><span class="rail-label">Help</span></button>
+        <button class="rail-btn" id="nav-settings" aria-label="Settings" title="Settings"><span data-icon="settings"></span><span class="rail-label">Settings</span></button>
+      </div>
     </nav>
     <aside class="conversations" id="conversations"><div class="list-heading"><h1>Messages</h1><button id="mobile-stories" class="stories-entry"><span class="story-orbit"></span>Stories</button></div>
       <section class="story-strip" aria-label="Stories">
@@ -103,7 +107,7 @@
         <div id="story-shortcuts"></div>
       </section>
       <label class="search"><span data-icon="search"></span><input id="search" placeholder="Search conversations" autocomplete="off"></label>
-      <div class="list-tabs"><button class="tab active" data-filter="all">All chats</button><button class="tab" data-filter="recent">Recent</button></div>
+      <div class="list-tabs"><button class="tab active" data-filter="all">All chats</button><button class="tab" data-filter="recent">Recent</button><button class="tab" id="friends-open">Friends</button></div>
       <div id="conversation-list" class="conversation-list"></div>
     </aside>
     <section class="chat" id="chat" aria-label="Conversation">

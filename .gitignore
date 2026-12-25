@@ -7,3 +7,7 @@ TransLingo-beta.zip
 .env
 .env.*
 .venv/
+.models/
+.testdeps/
+cloud-project.txt
+cloud-project.tmp

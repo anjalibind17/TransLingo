@@ -3,6 +3,7 @@ import getpass
 import json
 import smtplib
 import ssl
+import tempfile
 from pathlib import Path
 
 from server import Error, normalize_email
@@ -37,7 +38,7 @@ def configure():
     print("SMTP login verified. Return to TransLingo and click Send OTP. No restart needed.")
 
 
-def save_sender(path, host, port, username, sender, password):
+def save_sender(path, host, port, username, sender, password, *, replace=False):
     context = ssl.create_default_context()
     if port == 465:
         client = smtplib.SMTP_SSL(host, port, context=context, timeout=12)
@@ -48,9 +49,19 @@ def save_sender(path, host, port, username, sender, password):
             client.starttls(context=context)
         client.login(username, password)
     config = dict(host=host, port=port, username=username, sender=sender, password=password)
-    with path.open("x", encoding="utf-8") as out:
-        for key, value in config.items():
-            print(key, "=", json.dumps(value, ensure_ascii=False), file=out)
+    content = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n"
+                      for key, value in config.items())
+    if not replace:
+        with path.open("x", encoding="utf-8") as out:
+            out.write(content)
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix="smtp.toml.", delete=False) as out:
+        pending = Path(out.name)
+    try:
+        pending.write_text(content, encoding="utf-8")
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

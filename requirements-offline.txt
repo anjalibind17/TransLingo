@@ -1,0 +1,4 @@
+-r requirements.txt
+ctranslate2==4.9.5
+sentencepiece==0.2.3
+langdetect==1.0.9
