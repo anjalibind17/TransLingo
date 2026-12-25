@@ -1,20 +1,34 @@
 # TransLingo free beta
 
-## Render demo
+## Render with Firebase Spark and Neon Free
 
-[Deploy to Render](https://render.com/deploy?repo=https://github.com/anjalibind17/TransLingo)
+Use a new service and an empty database for this beta. Existing SQLite accounts,
+passwords and chats stay in their original database. There is no automatic migration.
 
-The Blueprint uses a free web service. Use test data only. SQLite accounts, stories
-and chats disappear on sleep, restart or redeploy. For durable storage, mount a
-persistent disk at `/var/data` on a paid instance and set `TRANSLINGO_DB` to
-`/var/data/translingo.sqlite3` before registering users. Keep one instance and one
-Gunicorn worker because pending verification codes live in memory.
+1. In the [Firebase console](https://console.firebase.google.com/) create a Spark project,
+   register a Web app and enable Authentication → Sign-in method → Email/Password.
+   Copy the web configuration's `apiKey`. Keep the same Firebase project and database
+   paired for the lifetime of the service. Set a minimum password length of 10.
+2. In [Neon](https://console.neon.tech/) create a dedicated free Postgres project.
+   Copy its pooled connection string including the TLS settings. Keep this URL private.
+3. In [Render](https://dashboard.render.com/) choose New → Blueprint, select
+   `anjalibind17/TransLingo`, branch `firebase-render`, and `render.yaml`.
+   Enter `FIREBASE_WEB_API_KEY` and `DATABASE_URL` from steps 1 and 2. Review
+   the Free plan before deploying. The Blueprint sets `AUTH_PROVIDER=firebase`.
+   No Resend settings are needed. Never paste database credentials into chat or Git.
+4. Open the assigned HTTPS onrender.com URL. Check `/healthz`, register, click the
+   verification link, then return to the signup tab and re-enter your password.
+   Test password reset, an invitation and chat with two test accounts. Restart the
+   service and confirm both profiles and messages persist before sharing.
 
-Enter `RESEND_API_KEY` and `EMAIL_FROM` (a sender on your verified Resend domain)
-in Render's private environment settings. Resend receives recipients and email
-contents for signup and password reset. Never commit these settings. Use the
-assigned HTTPS onrender.com URL. Check `/healthz`, then verify signup, password
-reset and chat using test accounts before sharing the link.
+Firebase handles passwords and verification links. The server keeps a separate
+one-hour session cookie. Existing sessions can last until expiry after a password
+reset. The database stores email addresses and chat contents without end-to-end
+encryption. Use non-sensitive beta data. Free services have quotas and cold starts.
+
+To test PostgreSQL locally, install `requirements-render.txt`, set
+`TEST_POSTGRES_URL` to a disposable PostgreSQL database and run
+`python -m unittest test_firebase`. The test mocks Firebase and removes its own schema.
 
 ## PythonAnywhere
 

@@ -9,6 +9,33 @@ const appSource=`const appFetch=window.fetch;
 window.fetch=(url,opts)=>url==='/languages.json'?Promise.resolve({ok:true,json:async()=>(${JSON.stringify(catalog)})}):appFetch(url,opts);
 `+['translate','app'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 
+test('Firebase signup uses verification links and keeps the pending profile', async t => {
+  const { window } = new JSDOM(fs.readFileSync('dist/index.html','utf8'), {
+    url:'https://test.onrender.com/#sign-up', runScripts:'outside-only'
+  });
+  t.after(()=>window.close());
+  window.document.documentElement.dataset.auth='firebase';
+  const calls=[];
+  window.fetch=async (url,opts)=>{
+    calls.push(url);
+    return {ok:true,json:async()=>url==='/api/register'?{verifyEmail:true}:{}};
+  };
+  window.eval(appSource);
+  const el=id=>window.document.getElementById(id);
+  const form=el('auth');
+  assert.equal(el('submit').textContent,'Create account');
+  form.elements.username.value='alice';
+  form.elements.email.value='alice@example.org';
+  form.elements.password.value='test-only-password';
+  await form.onsubmit({preventDefault(){}});
+  assert.ok(calls.includes('/api/register'));
+  assert.ok(!calls.includes('/api/otp'));
+  assert.equal(form.elements.password.value,'');
+  assert.equal(form.elements.username.value,'alice');
+  assert.equal(el('submit').textContent,'Finish signup');
+  assert.match(el('auth-intro').textContent,/verification link/);
+});
+
 test('registration, invitations, translated messages and replies', async t => {
   const { window } = new JSDOM(fs.readFileSync('dist/index.html','utf8'), {
     url:'http://127.0.0.1:8000/', runScripts:'outside-only'

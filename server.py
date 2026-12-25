@@ -14,7 +14,7 @@ import tomllib
 import translation
 import offline
 from email.message import EmailMessage
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -365,7 +365,8 @@ def change(db, uid, action, data):
         elif action == "translation-consent" and link and link["status"] == "accepted":
             if type(data.get("allow")) is not bool:
                 raise Error(400, "Choose whether to allow online translation.")
-            db.execute("INSERT OR REPLACE INTO translation_consent(uid,peer,allowed,own) VALUES(?,?,?,?)",
+            db.execute("INSERT INTO translation_consent(uid,peer,allowed,own) VALUES(?,?,?,?) "
+                       "ON CONFLICT(uid,peer) DO UPDATE SET allowed=excluded.allowed,own=excluded.own",
                        (uid, peer, data["allow"], data["allow"] and data.get("own") is True))
         elif action == "block" and link and link["status"] != "blocked":
             db.execute("DELETE FROM translation_consent WHERE (uid=? AND peer=?) OR (uid=? AND peer=?)",
@@ -444,9 +445,9 @@ def stories(db, uid, action, data):
                            (uid, params["cutoff"])).fetchone()[0]
         if count >= 20:
             raise Error(429, "You can have up to 20 active stories.")
-        row = db.execute("INSERT INTO stories(owner,created,body,photo,theme) VALUES(?,?,?,?,?)",
+        row = db.execute("INSERT INTO stories(owner,created,body,photo,theme) VALUES(?,?,?,?,?) RETURNING id",
                          (uid,now,body.strip(),image,theme))
-        return {"id": row.lastrowid}
+        return {"id": row.fetchone()[0]}
     sid = data.get("id")
     if type(sid) is not int or not 0 < sid < 2**63:
         raise Error(400, "Invalid story ID.")
@@ -468,7 +469,7 @@ def stories(db, uid, action, data):
             SELECT u.name FROM story_views v JOIN users u ON u.id=v.viewer
             WHERE v.story=? ORDER BY v.rowid DESC""", (sid,))]
     else:
-        db.execute("INSERT OR IGNORE INTO story_views(story,viewer) VALUES(?,?)",(sid,uid))
+        db.execute("INSERT INTO story_views(story,viewer) VALUES(?,?) ON CONFLICT DO NOTHING",(sid,uid))
     return item
 
 
@@ -486,12 +487,26 @@ class ChatServer(ThreadingHTTPServer):
                 self.next_cleanup = time.monotonic()+5
 
 
-def dispatch(database, action, data, cookie, origin):
+@contextmanager
+def connection(database):
+    if hasattr(database, "connect"):
+        with database.connect() as db:
+            yield db
+    else:
+        with closing(sqlite3.connect(database)) as db, db:
+            db.row_factory = sqlite3.Row
+            yield db
+
+
+def dispatch(database, action, data, cookie, origin, firebase_key=None):
+    if firebase_key and action in ("otp", "register", "login", "forgot", "reset", "recovery"):
+        from firebase_auth import authenticate as firebase_login
+        with connection(database) as db:
+            return firebase_login(db, firebase_key, action, data)
     if action == "otp":
         request_code(data)
         return {}, None
-    with closing(sqlite3.connect(database)) as db, db:
-        db.row_factory = sqlite3.Row
+    with connection(database) as db:
         if action == "forgot":
             request_reset(db, origin, data)
             return {}, None
