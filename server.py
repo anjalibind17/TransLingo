@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -18,6 +19,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
 LANGUAGES = frozenset(json.loads((ROOT / "dist/languages.json").read_text(encoding="utf-8"))) | {"hi-Latn"}
@@ -76,6 +78,19 @@ def mail_code(address, purpose, code):
 
 def send_email(address, subject, body):
     try:
+        if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+            key = os.environ.get("RESEND_API_KEY")
+            sender = os.environ.get("EMAIL_FROM")
+            if not key or not sender:
+                raise Error(503, "Email verification is unavailable. Please contact the site owner.")
+            payload = {"from": sender, "to": [address], "subject": subject, "text": body}
+            request = Request("https://api.resend.com/emails", data=json.dumps(payload).encode(),
+                              headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                                       "User-Agent": "TransLingo/1.0"})
+            with urlopen(request, timeout=12) as response:
+                if not json.load(response).get("id"):
+                    raise Error(503, "Email delivery failed.")
+            return
         config = tomllib.loads((ROOT / "smtp.toml").read_text(encoding="utf-8-sig"))
         message = EmailMessage()
         message["From"] = config["sender"]

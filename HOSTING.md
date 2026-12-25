@@ -1,5 +1,23 @@
 # TransLingo free beta
 
+## Render demo
+
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/anjalibind17/TransLingo)
+
+The Blueprint uses a free web service. Use test data only. SQLite accounts, stories
+and chats disappear on sleep, restart or redeploy. For durable storage, mount a
+persistent disk at `/var/data` on a paid instance and set `TRANSLINGO_DB` to
+`/var/data/translingo.sqlite3` before registering users. Keep one instance and one
+Gunicorn worker because pending verification codes live in memory.
+
+Enter `RESEND_API_KEY` and `EMAIL_FROM` (a sender on your verified Resend domain)
+in Render's private environment settings. Resend receives recipients and email
+contents for signup and password reset. Never commit these settings. Use the
+assigned HTTPS onrender.com URL. Check `/healthz`, then verify signup, password
+reset and chat using test accounts before sharing the link.
+
+## PythonAnywhere
+
 Use the [standard PythonAnywhere site](https://www.pythonanywhere.com/registration/register/beginner/). The supplied configuration expects the standard US domain. Your username appears in the site URL.
 
 1. Under **Files**, upload only `TransLingo-beta.zip` into your home directory. Keep your Windows database and SMTP settings private.

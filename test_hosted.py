@@ -1,4 +1,7 @@
 import unittest
+import os
+from io import BytesIO
+from render_wsgi import create_render_app
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -7,6 +10,25 @@ from hosted import create_app
 
 
 class HostedTest(unittest.TestCase):
+    def test_render(self):
+        host = "translingo-test.onrender.com"
+        folder = self.enterContext(TemporaryDirectory())
+        env = dict(RENDER_EXTERNAL_HOSTNAME=host, TRANSLINGO_DB=str(Path(folder) / "db.sqlite3"),
+                   RESEND_API_KEY="test", EMAIL_FROM="demo@example.org")
+        self.enterContext(patch.dict(os.environ, env))
+        client = create_render_app().test_client()
+        self.assertEqual(client.get("/healthz").status_code, 200)
+        self.assertEqual(client.get("/").status_code, 400)
+        headers = {"Origin": "https://" + host, "X-Forwarded-Proto": "https"}
+        with patch("server.urlopen", return_value=BytesIO(b'{"id":"demo"}')) as mail:
+            result = client.post("/api/otp", base_url="http://" + host, headers=headers,
+                                 json={"email": "render-test@example.org", "purpose": "register"})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(mail.call_args.args[0].full_url, "https://api.resend.com/emails")
+        headers["Origin"] = "https://other.onrender.com"
+        self.assertEqual(client.post("/api/state", base_url="http://" + host,
+                                     headers=headers, json={}).status_code, 403)
+
     def test_beta(self):
         host = "sample.pythonanywhere.com"
         origin = "https://" + host

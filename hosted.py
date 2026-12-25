@@ -1,4 +1,4 @@
-"""Single-worker WSGI entry point for a small PythonAnywhere beta."""
+"""Single-worker WSGI entry point for PythonAnywhere and Render."""
 import json
 import re
 import sqlite3
@@ -12,8 +12,8 @@ import server
 
 
 def create_app(host, database):
-    if not re.fullmatch(r"[a-z0-9-]+\.(eu\.)?pythonanywhere\.com", host):
-        raise ValueError("Use your PythonAnywhere hostname without https://")
+    if not re.fullmatch(r"[a-z0-9-]+\.(?:(?:eu\.)?pythonanywhere\.com|onrender\.com)", host):
+        raise ValueError("Use your PythonAnywhere or Render hostname without https://")
     origin = "https://" + host
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 900000
@@ -22,8 +22,14 @@ def create_app(host, database):
 
     @app.before_request
     def check_host():
+        if request.endpoint == "health":
+            return None
         if request.host.lower() != host:
             return jsonify(error="Invalid host"), 400
+
+    @app.get("/healthz")
+    def health():
+        return "ok"
 
     @app.after_request
     def headers(response):
