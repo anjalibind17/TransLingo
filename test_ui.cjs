@@ -87,6 +87,18 @@ test('registration, invitations, translated messages and replies', async t => {
     return {ok:!!data,status:data?200:401,json:async()=>structuredClone(data||{})};
   };
   const {phraseTranslate,detect,initialTranslation}=window.eval(appSource+'\n;({phraseTranslate,detect,initialTranslation})');
+  const approved={id:'@other',translationConsent:1,onlineTranslation:true};
+  for(const text of ['tum pagl ho ghr kyu nhi gye','tum kya janti ho uske bare me','kal office me meeting hai']){
+    for(const lang of ['en','hi','hi-Latn']){
+      const result=initialTranslation({text,lang},approved,'hi-Latn');
+      assert.equal(result.status,'hinglish');
+      assert.equal(result.text,text);
+    }
+    assert.equal(initialTranslation({text,lang:'en'},approved,'hi').status,'pending');
+  }
+  for(const text of ['Meet me at the main gate','तुम कल घर आओगे','hello @tum https://example.org/kya']){
+    assert.equal(initialTranslation({text,lang:'hi-Latn'},approved,'hi-Latn').status,'pending');
+  }
   for(const [text,target,expected] of [
     ['tum glt ho','hi','तुम गलत हो'],
     ['tm glt nhi ho','en','You are not wrong'],

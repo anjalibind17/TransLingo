@@ -149,7 +149,7 @@ function canUseGoogle(message,peer){
 }
 function initialTranslation(message,peer,target){
  const local=localTranslation(message.text,message.lang,target);
- if(local?.status==='phrase'||!/[\p{L}]/u.test(message.text))return local;
+ if(local?.status==='phrase'||local?.status==='hinglish'||!/[\p{L}]/u.test(message.text))return local;
  if(canUseGoogle(message,peer)){
    const text=online.peek(peer.id,message.text,target);
    if(text&&(!state.offlineTranslation||text.trim()!==message.text.trim()))return {text,status:'online'};
@@ -194,6 +194,21 @@ function chatPhrase(text,target){
  if(target==='hi')return hi+' '+adjective[1]+(negative?' नहीं ':' ')+verb+punctuation;
  return roman+' '+adjective[3]+(negative?' nahi ':' ')+end+punctuation;
 }
+// The saved language may be the sender's UI preference. Require Hindi words
+// in the actual message before skipping translation to Roman Hindi.
+const hindiMarkers=new Set(('tum tm aap tumhe tumhara tumhare tumhari mujhe mjhe muje maine '+
+ 'hum ham kya kyu kyun kyon kaise kaisi kahan kaha kab kitna kitni kis uske unke mere '+
+ 'ghar ghr kal aaj abhi nahi nhi nahin haan hai hain hoon hu kar kr karna krna rahe rhe '+
+ 'raha rha rahi rhi gaya gayi gaye gye jaana jana aana wala wali chahiye bahut bohot '+
+ 'bhi aur batao btao kuch thik theek dost yaar samajh pagal pagl baat milna').split(' '));
+function alreadyHinglish(text){
+ const body=text.replace(/https?:\/\/\S+|www\.\S+|[@#]\S+/gi,' ');
+ if(/\p{L}/u.test(body.replace(/[a-z]/gi,'')))return false;
+ const words=body.toLowerCase().match(/[a-z]+/g)||[];
+ const markers=new Set(words.filter(w=>hindiMarkers.has(w)));
+ return (markers.size>=2||markers.size===1&&words.some(w=>/^(ho|tha|thi|mein|h|hun)$/.test(w)))
+   && markers.size*5>=words.length;
+}
 function localTranslation(text,source,target){
  const chat=chatPhrase(text,target);
  if(chat)return {text:chat,status:'phrase'};
@@ -205,6 +220,7 @@ function localTranslation(text,source,target){
  const match=phraseIndex.get(phraseKey(text));
  if(match&&codes.includes(target))return {text:match.lang===target?text:match.row[codes.indexOf(target)],status:'phrase'};
  if(match)source=match.lang||'en';
+ if(target==='hi-Latn'&&alreadyHinglish(text))return {text,status:'hinglish'};
  source=browserSource(text,source);
  if(source===target||!/[\p{L}]/u.test(text))return {text,status:'same'};
  return cache.get(JSON.stringify([text,source,target]));
