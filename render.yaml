@@ -1,6 +1,7 @@
 services:
   - type: web
-    name: translingo
+    name: translingo-firebase
+    branch: firebase-render
     runtime: python
     plan: free
     buildCommand: pip install -r requirements-render.txt
@@ -9,7 +10,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.12"
-      - key: RESEND_API_KEY
+      - key: AUTH_PROVIDER
+        value: firebase
+      - key: FIREBASE_WEB_API_KEY
         sync: false
-      - key: EMAIL_FROM
+      - key: DATABASE_URL
         sync: false

@@ -662,6 +662,7 @@ $('nav-help').onclick=()=>showModal('How TransLingo works','<p>Open Contacts to 
 const auth=$('auth');
 auth.elements.lang.innerHTML=options();
 auth.elements.lang.value='en';
+const firebaseAuth=document.documentElement.dataset.auth==='firebase';
 let action='login';
 let legacy=false;
 const cooldownKey='translingo-otp-20s';
@@ -695,16 +696,16 @@ otp.onclick=()=>otp.setSelectionRange(otp.value.length,otp.value.length);
 function verificationStep(show){
  $('verify-step').hidden=$('verify-links').hidden=otp.disabled=!show;
  $('account-fields').hidden=$('auth-intro').hidden=$('mode').hidden=show;
- $('legacy').hidden=show||action!=='login';
+ $('legacy').hidden=firebaseAuth||show||action!=='login';
  $('heading').textContent=show?'Verify your email':action==='login'?'Sign in':action==='register'?'Create account':'Reset password';
- $('submit').textContent=show?'Verify and create account':action==='register'?'Send OTP':$('heading').textContent;
+ $('submit').textContent=show?'Verify and create account':action==='register'&&!firebaseAuth?'Send OTP':$('heading').textContent;
  $('auth-error').textContent='';
  otp.value='';
  paintDigits();
  if(show){
    $('otp-address').textContent=auth.elements.email.value;
    otp.focus();
- }else if(action==='register'&&otpUntil>Date.now()){
+ }else if(!firebaseAuth&&action==='register'&&otpUntil>Date.now()){
    setupCountdown($('submit'));
  }
 }
@@ -764,6 +765,11 @@ function authMode(next,older=false){
  $('extra').hidden=!register;
  auth.elements.name.required=register;
  auth.elements.password.autocomplete=next==='login'?'current-password':'new-password';
+ if(firebaseAuth){
+   if(register)$('auth-intro').textContent='Verify your email using the link we send, then return here to finish signup.';
+   auth.elements.password.minLength=register?10:6;
+   auth.elements.password.placeholder=register?'At least 10 characters':'Password';
+ }
  verificationStep(false);
  $('mode').textContent=next==='login'?'Create an account':'Back to sign in';
  $('auth-error').textContent='';
@@ -865,7 +871,7 @@ demoMessages();
 demoSlide();
 $('forgot').onclick=()=>{
  showModal('Forgot password?',`
-   <p>Enter your registered email. The reset link expires in 15 minutes.</p>
+   <p>Enter your registered email.${firebaseAuth?'':' The reset link expires in 15 minutes.'}</p>
    <form id="forgot-form">
      <label>Email address<input id="reset-email" type="email" autocomplete="email" required maxlength="254"></label>
      <button class="modal-action" id="email-link">Send reset link</button>
@@ -904,7 +910,7 @@ function openResetLink(){
  $('username-field').hidden=auth.elements.username.disabled=true;
  auth.elements.password.focus();
 }
-if(location.hash.startsWith('#reset='))openResetLink();
+if(!firebaseAuth&&location.hash.startsWith('#reset='))openResetLink();
 else guestPage();
 auth.onsubmit=async e=>{
  e.preventDefault();
@@ -913,7 +919,7 @@ auth.onsubmit=async e=>{
    $('auth-error').textContent='Passwords do not match.';
    return;
  }
- if(action==='register'&&$('verify-step').hidden){
+ if(!firebaseAuth&&action==='register'&&$('verify-step').hidden){
    $('submit').textContent='Sending…';
    await sendOtp();
    return;
@@ -925,7 +931,21 @@ auth.onsubmit=async e=>{
    delete data.repeat;
    
    if(resetToken)data.token=resetToken;
-   await api(action,data);
+   const result=await api(action,data);
+   if(firebaseAuth&&result.verifyEmail){
+     auth.elements.password.value='';
+     $('auth-error').textContent='';
+     $('auth-intro').textContent='Check your inbox or spam folder. Open the verification link, then return here and enter your password again.';
+     $('submit').textContent=action==='register'?'Finish signup':'Sign in';
+     return;
+   }
+   if(firebaseAuth&&result.needsProfile){
+     visitGuestPage('#sign-up');
+     auth.elements.email.value=data.email;
+     $('auth-intro').textContent='Email verified. Choose a username, enter your current password and complete your profile.';
+     $('submit').textContent='Finish signup';
+     return;
+   }
    auth.reset();
    if(resetToken){
      resetToken=null;
@@ -941,7 +961,7 @@ auth.onsubmit=async e=>{
    if(!otp.disabled){otp.value='';paintDigits();otp.focus()}
  }finally{
    $('edit-account').disabled=false;
-   if(action!=='register'||!$('verify-step').hidden||otpUntil<=Date.now())$('submit').disabled=false;
+   if(firebaseAuth||action!=='register'||!$('verify-step').hidden||otpUntil<=Date.now())$('submit').disabled=false;
  }
 };
 async function poll(){
