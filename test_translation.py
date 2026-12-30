@@ -10,6 +10,32 @@ import offline
 
 
 class HinglishTest(unittest.TestCase):
+    def test_mixed_conversation(self):
+        for text, expected in [
+            ("kal office me meeting hai. Please call me later.", "कल office में meeting है. Please call me later."),
+            ("mujhe kahani likhne ka shauk hai", "मुझे कहानी लिखने का शौक है"),
+            ("kal hum movie dekhne jayenge", "कल हम movie देखने जाएँगे"),
+            ("agar tum free ho to mujhe call karna", "अगर तुम free हो तो मुझे call करना"),
+            ("tum kya sochti ho", "तुम क्या सोचती हो?"),
+            ("please wait for me, mai aa rha hu", "please wait for me, मैं आ रहा हूँ"),
+        ]:
+            self.assertEqual(translation._prepare(text), (expected, "hi"))
+
+    def test_knowledge_questions(self):
+        with patch("translation._try_deep", side_effect=AssertionError), \
+                patch("translation._request", side_effect=AssertionError):
+            for text in ("tum kya janti ho uske bare me?", "तुम क्या janti हो uske bare me?",
+                         "tum uske baare mein kya jaante ho", "तुम उसके बारे में क्या जानती हो?"):
+                self.assertEqual(translation.translate(text, "en"), "What do you know about them?")
+            self.assertEqual(translation.translate("aap mere bare me kya jante hain", "en"),
+                             "What do you know about me?")
+            self.assertEqual(translation.translate("tum kya janti ho uske bare me?", "hi"),
+                             "तुम क्या जानती हो उसके बारे में?")
+            self.assertEqual(translation.translate("tum pagl ho ghar kyu nhi gye?", "hi"),
+                             "तुम पागल हो घर क्यों नहीं गए?")
+            self.assertEqual(translation._prepare("Tell me about the bare minimum")[0],
+                             "Tell me about the bare minimum")
+
     def test_dusht_in_context(self):
         for text in ("tum dust ho", "tum dhust ho", "Tum dusht ho"):
             self.assertEqual(translation._prepare(text), ("तुम दुष्ट हो", "hi"))
@@ -47,6 +73,28 @@ class HinglishTest(unittest.TestCase):
 
 
 class DeepTranslatorTest(unittest.TestCase):
+    def test_mixed_language_routing(self):
+        answers = {"en":"There is a meeting tomorrow.", "gu":"કાલે મીટિંગ છે.",
+                   "fr":"Il y a une réunion demain.", "mr":"उद्या बैठक आहे.",
+                   "pa":"ਕੱਲ੍ਹ ਮੀਟਿੰਗ ਹੈ।", "bn":"কাল মিটিং আছে।",
+                   "ta":"நாளை கூட்டம் உள்ளது.", "te":"రేపు సమావేశం ఉంది."}
+        for target, output in answers.items():
+            self.provider.return_value.translate.return_value = output
+            self.assertEqual(translation.translate("kal meeting hai", target), output)
+            self.provider.assert_called_with(source="hi", target=target)
+            self.provider.return_value.translate.assert_called_with("कल meeting है")
+        self.provider.return_value.translate.return_value = "कल बैठक है।"
+        self.assertEqual(translation.translate("kal meeting hai", "hi"), "कल बैठक है।")
+        self.provider.assert_called_with(source="en", target="hi")
+        self.provider.return_value.translate.assert_called_with(answers["en"])
+
+    def test_wrong_script_retries(self):
+        self.provider.return_value.translate.return_value = "Home » Movie Dekhne"
+        self.fallback.return_value = ("કાલે આપણે ફિલ્મ જોવા જઈશું.", "", "hi")
+        self.assertEqual(translation.translate("kal hum movie dekhne jayenge", "gu"),
+                         "કાલે આપણે ફિલ્મ જોવા જઈશું.")
+        self.fallback.assert_called_once_with("कल हम movie देखने जाएँगे", "hi", "gu")
+
     def setUp(self):
         self.enterContext(patch.object(translation, "uses_cloud", return_value=False))
         self.enterContext(patch.object(translation, "_deep_retry_after", 0))

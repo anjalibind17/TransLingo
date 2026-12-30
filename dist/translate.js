@@ -2,6 +2,8 @@
 // This unofficial Google endpoint can throttle requests or change its response.
 // Keep the application usable without a connection or consent.
 function createOnlineTranslator(){
+ const scripts={hi:/[\u0900-\u097f]/,mr:/[\u0900-\u097f]/,gu:/[\u0a80-\u0aff]/,
+   ta:/[\u0b80-\u0bff]/,te:/[\u0c00-\u0c7f]/,pa:/[\u0a00-\u0a7f]/,bn:/[\u0980-\u09ff]/};
  const chats=new Map(), queue=[];
  let running=0, cooldown=0;
  function sync(state){
@@ -49,6 +51,7 @@ function createOnlineTranslator(){
  }
  async function translate(text,chat){
    const {target,controller:{signal}}=chat;
+   let source='auto';
    const message=chat.ids.get(text);
    if(chat.backend&&message){
      try{
@@ -57,21 +60,30 @@ function createOnlineTranslator(){
          body:JSON.stringify({account:chat.owner,message}),signal
        });
        if(!response.ok)return null;
-       const {result,cloud,target:language}=await response.json();
+       const {result,cloud,target:language,prepared}=await response.json();
        if(language&&language!==target)return null;
        // Do not send Cloud messages to a second endpoint on errors or unchanged text.
        if(cloud)return result||null;
        if(result&&result.trim()!==text.trim())return result;
+       if(prepared){text=prepared;source='hi'}
      }catch{return null}
    }
    const lang=target==='hi-Latn'?'hi':target;
-   let output=await request(text,'auto',lang,signal);
+   if(source==='hi'&&lang==='hi'&&/[a-z]/i.test(text)){
+     const english=await request(text,'hi','en',signal);
+     if(english.result===text)return null;
+     text=english.result;
+     source='en';
+   }
+   let output=await request(text,source,lang,signal);
+   if(source==='hi'&&lang!=='hi'&&output.result===text)return null;
    if(target==='hi-Latn')return output.roman||(!/[\u0900-\u097f]/.test(output.result)?output.result:null);
    // Google can echo romanized Hindi unchanged for Hindi -> Hindi.
    if(lang==='hi'&&output.detected==='hi'&&!/[\u0900-\u097f]/.test(output.result)&&/[a-z]/i.test(output.result)){
      const english=await request(text,'hi','en',signal);
      output=await request(english.result,'en','hi',signal);
    }
+   if(scripts[target]&&/\p{L}/u.test(output.result)&&!scripts[target].test(output.result))return null;
    return output.result;
  }
  function drain(){

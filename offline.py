@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import threading
 
-from hinglish import prepare, romanize
+from hinglish import matches_target, prepare, romanize
 
 MODEL = Path(__file__).parent / ".models" / "m2m100"
 EXTENDED = MODEL.with_name("madlad400")
@@ -127,6 +127,7 @@ def translate(text, source, target):
             target = _aliases.get(target, target)
             if source == target:
                 return prepared if source == "hi" else text
-            return _infer(prepared, source, target)
+            output = _infer(prepared, source, target)
+            return output if output and matches_target(output, target) else None
         except (ImportError, RuntimeError, ValueError, OSError):
             return None

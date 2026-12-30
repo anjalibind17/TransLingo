@@ -2,9 +2,10 @@
 from functools import lru_cache
 import json
 import logging
+import re
 import os
 from pathlib import Path
-from hinglish import prepare as _prepare
+from hinglish import matches_target, prepare as _prepare
 import threading
 import time
 from urllib.error import HTTPError
@@ -104,6 +105,14 @@ def _request(text, source, target):
     return result, roman, data[2]
 
 
+_about = {"मेरे": "me", "हमारे": "us", "उसके": "them", "उनके": "them",
+          "इसके": "this", "इनके": "these"}
+_knowledge = re.compile(
+    r"(?:तुम|आप|तू)\s+(?:(?P<before>\S+)\s+बारे\s+में\s+)?"
+    r"क्या\s+जान(?:ते|ती|ता)\s+(?:हो|हैं|है)"
+    r"(?:\s+(?P<after>\S+)\s+बारे\s+में)?\s*[?।.!]*")
+
+
 def translate(text, target):
     global _retry_after
     cloud = uses_cloud(target)
@@ -112,27 +121,51 @@ def translate(text, target):
     try:
         lang = "hi" if target == "hi-Latn" else target
         prepared, source = _prepare(text)
+        if target == "en":
+            question = _knowledge.fullmatch(prepared.strip())
+            if question and bool(question["before"]) != bool(question["after"]):
+                # Hindi "uske" alone doesn't specify a person's gender.
+                topic = _about.get(question["before"] or question["after"])
+                if topic:
+                    return f"What do you know about {topic}?"
+        if target == "hi" and source == "hi" and not re.search("[a-zA-Z]", prepared):
+            return prepared
+        # A Hindi-to-Hindi request generally echoes the English parts of a mixed
+        # message. Translate the whole sentence via English to retain context.
+        mixed_hindi = lang == "hi" and source == "hi" and re.search("[a-zA-Z]", prepared)
         if cloud:
             try:
-                return _cloud_translate(_project, prepared, target)
+                if mixed_hindi:
+                    prepared = _cloud_translate(_project, prepared, "en")
+                result = _cloud_translate(_project, prepared, target)
+                return result if matches_target(result, target) else None
             except Exception as exc:
                 # Provider errors may include credentials or private message text.
                 _log.warning("Cloud Translation failed (%s)", type(exc).__name__)
                 return None
+        if mixed_hindi:
+            english = _try_deep(prepared, "hi", "en")
+            if not english and time.monotonic() >= _retry_after:
+                english = _request(prepared, "hi", "en")[0]
+            if not english or english.strip() == prepared.strip():
+                return None
+            prepared, source = english, "en"
         if target != "hi-Latn":
             translated = _try_deep(prepared, source, lang)
-            if translated:
+            if translated and matches_target(translated, target):
                 return translated
         if time.monotonic() < _retry_after:
             return None
         result, roman, detected = _request(prepared, source, lang)
+        if source == "hi" and lang != "hi" and result.strip() == prepared.strip():
+            return None
         if target == "hi-Latn":
             return roman or None
         if (lang == detected == "hi" and any(c.isascii() and c.isalpha() for c in result)
                 and not any("\u0900" <= c <= "\u097f" for c in result)):
             english = _request(prepared, "hi", "en")[0]
             result = _request(english, "en", "hi")[0]
-        return result or None
+        return result if result and matches_target(result, target) else None
     except HTTPError as exc:
         if exc.code == 429:
             _retry_after = time.monotonic() + 60

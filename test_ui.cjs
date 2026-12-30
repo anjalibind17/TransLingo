@@ -774,4 +774,17 @@ test('server translation uses message ID and respects denial',async t=>{
   assert.equal(await translator.lookup('two','Hello','fr'),'Hello');
   assert.equal(await translator.lookup('two','Bye','fr'),null);
   assert.deepEqual(urls,['/api/translate','/api/translate']);
+  const text='tum uske bare me batao',prepared='तुम उसके बारे में बताओ';
+  translator.sync({serverTranslation:true,me:{id:'one',lang:'en'},
+    contacts:[{id:'two',translationConsent:1,onlineTranslation:true}],
+    conversations:{two:[{id:3,text}]}});
+  let fallback;
+  window.fetch=async(url,opts)=>{
+    if(url==='/api/translate')return {ok:true,json:async()=>({result:null,prepared,target:'en'})};
+    fallback=[String(url),opts.body.get('q')];
+    return {ok:true,json:async()=>[[['Tell me about them']],null,'hi']};
+  };
+  assert.equal(await translator.lookup('two',text,'en'),'Tell me about them');
+  assert.match(fallback[0],/sl=hi&tl=en/);
+  assert.equal(fallback[1],prepared);
 });

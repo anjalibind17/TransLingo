@@ -299,3 +299,7 @@ button.friend-row:hover,button.friend-row:focus-visible{background:var(--pale)}
 .story-row.fresh .story-summary>span{color:#08776e;font-weight:650}
 .story-row .story-ring{margin:4px;outline-offset:1px}
 .story-row b{margin-left:0}
+
+/* Balance the globe and its 9px gap against the dropdown arrow. */
+.select-field select{padding-right:25px;text-align:center;text-align-last:center}
+.select-field select option{text-align:center;text-align-last:center}

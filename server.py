@@ -556,8 +556,14 @@ def dispatch(database, action, data, cookie, origin, firebase_key=None):
             if not row:
                 raise Error(403, "Translation unavailable")
             db.commit()
-            return {"result": translation.translate(row["text"], row["lang"]),
-                    "target": row["lang"], "cloud": translation.uses_cloud(row["lang"])}, None
+            text, target = row["text"], row["lang"]
+            result = translation.translate(text, target)
+            response = {"result": result, "target": target, "cloud": translation.uses_cloud(target)}
+            if not response["cloud"] and (not result or result.strip() == text.strip()):
+                prepared, source = translation._prepare(text)
+                if source == "hi":
+                    response["prepared"] = prepared
+            return response, None
         if action.startswith("story-"):
             result = stories(db, session[0], action, data)
         elif action == "recovery":

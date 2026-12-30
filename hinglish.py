@@ -37,8 +37,18 @@ aajkal:आजकल tumlog:तुमलोग samjho:समझो bataiye:बत
 merko:मुझे terko:तुझे miloge:मिलोगे milogi:मिलोगी kaafi:काफ़ी bhai:भाई yaar:यार zaroor:ज़रूर
 nind:नींद paise:पैसे shukriya:शुक्रिया kisi:किसी samjhi:समझी dikkat:दिक्कत haanji:हाँजी
 bilkul:बिल्कुल padha:पढ़ा waqt:वक़्त
+janti:जानती jaanti:जानती jante:जानते jaante:जानते janta:जानता jaanta:जानता
+uske:उसके unke:उनके iske:इसके inke:इनके hamare:हमारे humare:हमारे
+ek:एक kitna:कितना kitni:कितनी kitne:कितने kis:किस kisko:किसको kisse:किससे
+kiski:किसकी kiska:किसका kiske:किसके unse:उनसे hamesha:हमेशा
+mila:मिला mili:मिली mile:मिले milega:मिलेगा milegi:मिलेगी jayenge:जाएँगे jayegi:जाएगी jayega:जाएगा
+ghumne:घूमने ghoomne:घूमने bazar:बाज़ार bazaar:बाज़ार fikar:फ़िक्र fikr:फ़िक्र zarurat:ज़रूरत
+samjh:समझ samjhao:समझाओ badiya:बढ़िया badhiya:बढ़िया
+karwa:करवा doge:दोगे dogi:दोगी dunga:दूँगा dungi:दूँगी bhejunga:भेजूँगा bhejungi:भेजूँगी
+ruko:रुको
+kyon:क्यों kyuki:क्योंकि intezar:इंतज़ार
 """.split())
-_words.update(kardo="कर दो", karlo="कर लो")
+_words.update(kardo="कर दो", karlo="कर लो", hojayega="हो जाएगा", hojayegi="हो जाएगी")
 _words.update(chahta="चाहता", chahti="चाहती", chahte="चाहते", aapse="आपसे",
               chahunga="चाहूँगा", chahungi="चाहूँगी", khaya="खाया", liya="लिया")
 _roman = {value: key for key, value in _words.items()}
@@ -91,6 +101,8 @@ lge:lage lgta:lagta lgti:lagti lgana:lagana dkkat:dikkat dkt:dikkat smjho:samjho
 smjhi:samjhi smz:samajh smj:samajh thda:thoda thdi:thodi bhy:bhai hnji:haanji blkl:bilkul
 jroor:zaroor jrur:zaroor zarur:zaroor mloge:miloge mlogi:milogi pdhai:padhai pdha:padha pdh:padh
 pdhna:padhna sath:saath wqt:waqt
+pagl:pagal jnti:janti jnte:jante jnta:janta
+ktna:kitna ktni:kitni ktne:kitne kyuuki:kyunki bje:baje btna:batana jrurt:zarurat smjhao:samjhao
 """.split())
 _short.update(chahta="chahta", chhta="chahta", chhti="chahti", chahte="chahte",
               apse="aapse", chtaa="chahta", chahti="chahti")
@@ -98,9 +110,10 @@ _chat = {"hlo": "Hello", "gud mrng": "Good morning", "gm": "Good morning",
          "gn": "Good night", "kkrh": "तुम क्या कर रहे हो?", "kkrho": "तुम क्या कर रहे हो?"}
 
 # Ambiguous English words and initials alone are not evidence of Hindi.
-_ambiguous = set("a an main the to me is or us par se de wo mat sun school rat gr bas hi ho ha h hu q ky tm kr kb kl bd".split())
+_ambiguous = set("a an main the to me is or us par se de wo mat sun school rat gr bas hi ho ha h hu q ky tm kr kb kl bd pe ap mila mile tune ek".split())
 _token = re.compile(r"https?://\S+|www\.\S+|[\w.+-]+@[\w.-]+|[@#]\w+|\x60[^\x60]*\x60|\b[A-Za-z]+\b", re.I)
 _lock = threading.Lock()
+_possessive = r"(?:^|\s)(?:(?:us|un|is|in|aap|ap)?ke|(?:me|te|tumha|h[au]ma)re|उसके|उनके|इसके|इनके|आपके|मेरे|तेरे|तुम्हारे|हमारे|के)\s+"
 
 
 def _key(word):
@@ -108,19 +121,41 @@ def _key(word):
     return re.sub(r"(.)\1+", r"\1", word)
 
 
+def _skeleton(word):
+    # Chat spelling often drops internal vowels. Keep the ending for gender/tense.
+    return re.sub("[aeiou]", "", word[:-1]) + word[-1:]
+
+
 @lru_cache(maxsize=1)
 def _lexicon():
     from wordfreq import top_n_list
     english = set(top_n_list("en", 30000))
     index = {}
+    variants = {}
     for word in top_n_list("hi", 30000):
         if re.fullmatch("[ऀ-ॣ]{2,}", word):
-            spelling = _key(romanize(word))
+            latin = romanize(word)
+            spelling = _key(latin)
             if len(spelling) >= 3:
                 index.setdefault(spelling, word)
+                # Written Hindi often drops a schwa before a verb ending:
+                # dekhane -> dekhne, bolatee -> bolti, sochataa -> sochta.
+                if re.search(r"[क-ह][नत](?:ा|े|ी)$", word):
+                    stem = romanize(word[:-2])
+                    if len(stem) >= 2:
+                        variants.setdefault(_key(stem + romanize(word[-2:])), word)
+    for spelling, word in variants.items():
+        index.setdefault(spelling, word)
+        if spelling.endswith("ne") and spelling[:-2] in _words:
+            english.discard(spelling)
     for latin, word in _words.items():
         index[_key(latin)] = word
-    return index, english
+    short = {}
+    for spelling, word in index.items():
+        compact = _skeleton(spelling)
+        if len(compact) >= 4 and short.setdefault(compact, word) != word:
+            short[compact] = None  # Don't guess when multiple Hindi words fit.
+    return index, english, short
 
 
 def _expand(word):
@@ -129,6 +164,20 @@ def _expand(word):
 
 
 def prepare(text):
+    # Detect languages per sentence so an English sentence next to Hindi stays intact.
+    parts = re.split(r"(?<=[?!.।])(\s+)", text)
+    if len(parts) == 1:
+        return _prepare_sentence(text)
+    sources = set()
+    for i in range(0, len(parts), 2):
+        parts[i], source = _prepare_sentence(parts[i])
+        if re.search(r"[a-zA-Zऀ-ॿ]", parts[i]):
+            sources.add(source)
+    result = "".join(parts)
+    return result, "hi" if "hi" in sources else "en" if sources == {"en"} else "auto"
+
+
+def _prepare_sentence(text):
     shortcut = _chat.get(text.strip().lower())
     if shortcut and not text.isupper():
         return shortcut, "en" if shortcut.isascii() else "hi"
@@ -136,7 +185,7 @@ def prepare(text):
     if not tokens:
         return text, "auto"
     with _lock:
-        index, english = _lexicon()
+        index, english, short = _lexicon()
     def candidate(raw):
         key = raw.lower()
         if raw.isupper() and len(raw)>1 and key not in _words:
@@ -156,7 +205,7 @@ def prepare(text):
     known = sum(t.lower() in _words and t.lower() not in _ambiguous for t in tokens)
     if not mixed and len(tokens) >= 3 and not known and strong == 1 and not shorthand and sum(t.lower() in english for t in tokens) >= len(tokens)-1:
         return text, "auto"
-    if not mixed and len(tokens)>2 and strong+shorthand < len(tokens)/4:
+    if not mixed and len(tokens)>2 and strong+shorthand < len(tokens)/4 and known < 2:
         return text, "auto"
 
     def replace(m):
@@ -164,6 +213,38 @@ def prepare(text):
         if not raw.isascii() or not raw.isalpha():
             return raw
         key = raw.lower()
+        left = text[max(0, m.start()-45):m.start()].lower().split()
+        right = text[m.end():m.end()+45].lower().split()
+        prev = left[-1].strip(".,!?") if left else ""
+        nxt = right[0].strip(".,!?") if right else ""
+        # Distinguish "call me" from "ghar me" and "the file" from "gaye the".
+        if key == "me":
+            if prev in {"call","tell","give","ask","help","show","let","for","with","to","text",
+                        "message","send","meet","about","remind","join","ping","contact","trust",
+                        "love","miss","know","and","from","get","find","take","invite","thank"}:
+                return raw
+            if not prev:
+                return "मैं" if nxt not in {"and","too"} else raw
+            if nxt in {"at", "on", "the", "to", "a", "your", "please"}:
+                return raw
+            return "में"
+        if key == "the" and nxt in english and nxt not in _words:
+            return raw
+        if key == "main" and nxt in english and nxt not in _words and prev in {"the","a","at","on"}:
+            return raw
+        if key == "to":
+            return raw if prev in english and prev not in _words and prev not in _short else "तो"
+        if key in ("pe", "pr"):
+            return "पर" if not raw.isupper() else raw
+        if key == "ap" and not raw.isupper():
+            return "आप"
+        if key == "ki" and nxt in {"ye", "yeh", "wo", "woh", "tum", "aap", "mai", "main", "kya", "hum"}:
+            return "कि"
+        # "bare me" means "about" after a Hindi possessive. Keep English "me" intact.
+        if key in ("bare", "baare", "barey", "baarey") and re.match(
+                r"\s+(?:(?:me|mein|mei|m)\b|में)", text[m.end():], re.I) and re.search(
+                _possessive + "$", text[:m.start()], re.I):
+            return "बारे"
         if not raw.isupper() and key == "m" and strong:
             return "मैं" if not text[:m.start()].strip() else "में"
         if key == "kha" and re.match(r"\s+(?:ho|hai|hain|h|the|thi|tha)\b", text[m.end():], re.I):
@@ -176,14 +257,29 @@ def prepare(text):
             return raw
         if key in ("main","the","sun","rat","school","mat") and not strong:
             return raw
-        return _words.get(_expand(raw)) or candidate(raw) or raw
+        match = _words.get(_expand(raw)) or candidate(raw)
+        if not match and (mixed or known) and raw.islower() and key not in english and key not in _ambiguous:
+            spelling = _key(raw)
+            if len(spelling) >= 4 and not re.search("[aeiou]", spelling[:-1]):
+                match = short.get(spelling)
+        return match or raw
 
     result = _token.sub(replace, text)
     if result == text:
-        return text, "auto"
+        return text, "hi" if mixed and re.search(r"(?:^|\s)(?:है|हैं|हूँ|तुम|मुझे|मैं|क्या)(?=\s|[?.!।]|$)", text) else "auto"
     result = re.sub(r"आज\s*कल", "इन दिनों", result)
     if re.search(r"(?:^|\s)हो(?:[?.!]|$)", result) and not re.search(r"(तुम|आप|तू|मैं|हम)", result):
         result = "तुम " + result
-    if set(result.split()) & {"क्या","कैसे","कैसी","कब","कहाँ","क्यों"} and not re.search(r"[?!.।]$", result):
+    if set(result.split()) & {"क्या","कैसे","कैसी","कब","कहाँ","क्यों","कितना","कितनी","कितने","कौन","किस","किसका","किसकी"} and not re.search(r"[?!.।]$", result):
         result += "?"
     return result, "hi"
+
+
+_scripts = {"hi": "[ऀ-ॿ]", "mr": "[ऀ-ॿ]", "gu": "[઀-૿]", "ta": "[஀-௿]",
+            "te": "[ఀ-౿]", "pa": "[਀-੿]", "bn": "[ঀ-৿]"}
+
+
+def matches_target(result, target):
+    """Reject obvious wrong-script output, without requiring all words to change."""
+    script = _scripts.get(target)
+    return not script or not any(c.isalpha() for c in result) or bool(re.search(script, result))
