@@ -159,7 +159,44 @@ function initialTranslation(message,peer,target){
    return {text:message.text,status:'pending'};
  return local||{text:message.text,status:'pending'};
 }
+// Resolve common chat constructions locally even when providers are unavailable.
+const chatAdjectives=[
+ ['glt|galat|galath','गलत','wrong','galat'],
+ ['sahi|shi','सही','right','sahi'],
+ ['thik|theek|thk','ठीक','fine','theek'],
+ ['khush|khus','खुश','happy','khush'],
+ ['udas|udaas','उदास','sad','udaas'],
+ ['naraz|naraaz','नाराज़','upset','naraz'],
+ ['pareshan|preshaan|pareshaan','परेशान','worried','pareshan'],
+ ['busy|vyast','व्यस्त','busy','busy'],
+ ['pagal|pagl','पागल','crazy','pagal']
+];
+function chatPhrase(text,target){
+ if(!['hi','hi-Latn','en'].includes(target))return null;
+ const key=text.trim().toLowerCase().replace(/[?!.।]+$/,'').replace(/\s+/g,' ');
+ const question=key.match(/^what do (?:you|u) know about (me|us|them|him|her|this|that|it)$/);
+ if(question&&target!=='en'){
+   const topics={me:['मेरे','mere'],us:['हमारे','hamare'],them:['उनके','unke'],
+     him:['उसके','uske'],her:['उसके','uske'],this:['इसके','iske'],that:['उसके','uske'],it:['इसके','iske']};
+   const topic=topics[question[1]];
+   return target==='hi'?'तुम '+topic[0]+' बारे में क्या जानते हो?':'Tum '+topic[1]+' baare mein kya jaante ho?';
+ }
+ const statement=key.match(/^(tum|tm|तुम|aap|ap|आप|main|mai|मैं|hum|ham|हम) (?:(nahi|nhi|nahin|नहीं) )?(\S+)(?: (nahi|nhi|nahin|नहीं))? (ho|हो|hai|hain|h|है|हैं|hu|hun|hoon|हूँ)$/);
+ if(!statement||statement[2]&&statement[4])return null;
+ const adjective=chatAdjectives.find(([aliases,hi])=>hi===statement[3]||aliases.split('|').includes(statement[3]));
+ if(!adjective)return null;
+ const subject=statement[1],negative=statement[2]||statement[4];
+ const [hi,verb,en,roman,end]=['main','mai','मैं'].includes(subject)?['मैं','हूँ','I am','Main','hoon']:
+   ['hum','ham','हम'].includes(subject)?['हम','हैं','We are','Hum','hain']:
+   ['aap','ap','आप'].includes(subject)?['आप','हैं','You are','Aap','hain']:['तुम','हो','You are','Tum','ho'];
+ const punctuation=text.trim().match(/[?!.।]+$/)?.[0]||'';
+ if(target==='en')return en+(negative?' not ':' ')+adjective[2]+punctuation.replace(/।/g,'.');
+ if(target==='hi')return hi+' '+adjective[1]+(negative?' नहीं ':' ')+verb+punctuation;
+ return roman+' '+adjective[3]+(negative?' nahi ':' ')+end+punctuation;
+}
 function localTranslation(text,source,target){
+ const chat=chatPhrase(text,target);
+ if(chat)return {text:chat,status:'phrase'};
  const word=text.match(/^(\s*)([\p{L}\p{M}]+)([.!?,।…]*\s*)$/u);
  if(word){
    const translated=glossary.get(norm(word[2]))?.[target];

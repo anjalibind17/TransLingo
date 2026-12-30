@@ -102,6 +102,7 @@ smjhi:samjhi smz:samajh smj:samajh thda:thoda thdi:thodi bhy:bhai hnji:haanji bl
 jroor:zaroor jrur:zaroor zarur:zaroor mloge:miloge mlogi:milogi pdhai:padhai pdha:padha pdh:padh
 pdhna:padhna sath:saath wqt:waqt
 pagl:pagal jnti:janti jnte:jante jnta:janta
+glt:galat galath:galat shi:sahi naraaz:naraz khus:khush preshaan:pareshan pareshaan:pareshan
 ktna:kitna ktni:kitni ktne:kitne kyuuki:kyunki bje:baje btna:batana jrurt:zarurat smjhao:samjhao
 """.split())
 _short.update(chahta="chahta", chhta="chahta", chhti="chahti", chahte="chahte",

@@ -86,7 +86,18 @@ test('registration, invitations, translated messages and replies', async t => {
     }
     return {ok:!!data,status:data?200:401,json:async()=>structuredClone(data||{})};
   };
-  const {phraseTranslate,detect}=window.eval(appSource+'\n;({phraseTranslate,detect})');
+  const {phraseTranslate,detect,initialTranslation}=window.eval(appSource+'\n;({phraseTranslate,detect,initialTranslation})');
+  for(const [text,target,expected] of [
+    ['tum glt ho','hi','तुम गलत हो'],
+    ['tm glt nhi ho','en','You are not wrong'],
+    ['main thk hu!','hi','मैं ठीक हूँ!'],
+    ['what do you know about them','hi','तुम उनके बारे में क्या जानते हो?'],
+    ['What do you know about me?','hi','तुम मेरे बारे में क्या जानते हो?']
+  ]){
+    const result=initialTranslation({text,lang:'en'},null,target);
+    assert.equal(result.status,'phrase');
+    assert.equal(result.text,expected);
+  }
   await tick();
   assert.equal(el('welcome').hidden,false);
   assert.equal(el('auth-card').hidden,true);

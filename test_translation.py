@@ -12,6 +12,8 @@ import offline
 class HinglishTest(unittest.TestCase):
     def test_mixed_conversation(self):
         for text, expected in [
+            ("tum glt ho", "तुम गलत हो"),
+            ("tm glt nhi ho", "तुम गलत नहीं हो"),
             ("kal office me meeting hai. Please call me later.", "कल office में meeting है. Please call me later."),
             ("mujhe kahani likhne ka shauk hai", "मुझे कहानी लिखने का शौक है"),
             ("kal hum movie dekhne jayenge", "कल हम movie देखने जाएँगे"),
