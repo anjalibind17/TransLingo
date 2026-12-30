@@ -23,6 +23,11 @@ class FirebaseTest(unittest.TestCase):
         host = "test.onrender.com"
         origin = "https://" + host
         app = create_app(host, store, firebase_key="test")
+        from psycopg_pool import PoolTimeout
+        with patch.object(store.pool, "connection", side_effect=PoolTimeout("test")), \
+                self.assertLogs("postgres_store", level="WARNING"):
+            with store.connect() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM users").fetchone()[0], 0)
         with self.assertLogs("postgres_store", level="ERROR") as logged:
             with self.assertRaises(sqlite3.OperationalError):
                 with store.connect() as db:
@@ -59,7 +64,12 @@ class FirebaseTest(unittest.TestCase):
             post(client, "state", 401)
             verified.add(email)
             self.assertTrue(post(client, "login", **profile)["needsProfile"])
-            post(client, "register", **profile)
+            if name == "alice":
+                with patch.object(store.pool, "connection", side_effect=PoolTimeout("test")), \
+                        self.assertLogs("postgres_store", level="WARNING"):
+                    post(client, "register", **profile)
+            else:
+                post(client, "register", **profile)
             ids.append(post(client, "state")["me"]["id"])
         post(a, "invite", contact="@bobby")
         post(b, "accept", contact=ids[0])

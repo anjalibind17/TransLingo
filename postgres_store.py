@@ -1,5 +1,5 @@
 """PostgreSQL storage for a dedicated TransLingo database."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import logging
 import re
 import sqlite3
@@ -67,15 +67,28 @@ class Connection:
 
 class Postgres:
     def __init__(self, url):
-        self.pool = ConnectionPool(url, open=True, min_size=0, max_size=5, timeout=15, max_idle=60,
-                                   kwargs={"row_factory": rows, "prepare_threshold": None},
-                                   check=ConnectionPool.check_connection)
+        self.url = url
+        self.options = dict(row_factory=rows, prepare_threshold=None, connect_timeout=8)
+        self.pool = ConnectionPool(url, open=True, min_size=0, max_size=5, timeout=3, max_idle=60,
+                                   kwargs=self.options, check=self.check)
+
+    @staticmethod
+    def check(conn):
+        # Exercise a real query through the Neon pooler, leaving no transaction open.
+        with conn.transaction():
+            conn.execute("SELECT 1").fetchone()
 
     @contextmanager
     def connect(self):
         db = None
         try:
-            with self.pool.connection() as conn:
+            with ExitStack() as stack:
+                try:
+                    conn = stack.enter_context(self.pool.connection())
+                except PoolTimeout:
+                    # Only retry acquisition. Never replay a transaction or a failed commit.
+                    logging.getLogger(__name__).warning("TransLingo DB pool timeout, opening fresh connection")
+                    conn = stack.enter_context(psycopg.connect(self.url, **self.options))
                 db = Connection(conn)
                 yield db
         except (psycopg.Error, PoolTimeout) as exc:

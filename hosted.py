@@ -1,5 +1,6 @@
 """Single-worker WSGI entry point for PythonAnywhere and Render."""
 import json
+import os
 import re
 import sqlite3
 import time
@@ -31,6 +32,9 @@ def create_app(host, database, firebase_key=None):
 
     @app.get("/healthz")
     def health():
+        revision = os.environ.get("RENDER_GIT_COMMIT", "")
+        if re.fullmatch("[0-9a-f]{40}", revision):
+            return "ok", 200, {"X-TransLingo-Revision": revision[:7]}
         return "ok"
 
     @app.after_request
