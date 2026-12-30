@@ -88,6 +88,12 @@ test('registration, invitations, translated messages and replies', async t => {
   };
   const {phraseTranslate,detect,initialTranslation}=window.eval(appSource+'\n;({phraseTranslate,detect,initialTranslation})');
   const approved={id:'@other',translationConsent:1,onlineTranslation:true};
+  for(const text of ['what do you know about them','Where are you going?']){
+    const result=initialTranslation({text,lang:'hi'},approved,'en');
+    assert.equal(result.status,'english');
+    assert.equal(result.text,text);
+  }
+  assert.equal(initialTranslation({text:'can you kal milna',lang:'en'},approved,'en').status,'pending');
   for(const text of ['tum pagl ho ghr kyu nhi gye','tum kya janti ho uske bare me','kal office me meeting hai']){
     for(const lang of ['en','hi','hi-Latn']){
       const result=initialTranslation({text,lang},approved,'hi-Latn');
@@ -810,4 +816,12 @@ test('server translation uses message ID and respects denial',async t=>{
   assert.equal(await translator.lookup('two',text,'en'),'Tell me about them');
   assert.match(fallback[0],/sl=hi&tl=en/);
   assert.equal(fallback[1],prepared);
+  const device=window.eval(fs.readFileSync('dist/translate.js','utf8')+'\n;createOnlineTranslator')(
+    async(input,source,target)=>input===prepared&&source==='hi'&&target==='en'?'Local result':null);
+  device.sync({serverTranslation:true,me:{id:'one',lang:'en'},
+    contacts:[{id:'two',translationConsent:1,onlineTranslation:true}],
+    conversations:{two:[{id:3,text}]}});
+  fallback=null;
+  assert.equal(await device.lookup('two',text,'en'),'Local result');
+  assert.equal(fallback,null);
 });

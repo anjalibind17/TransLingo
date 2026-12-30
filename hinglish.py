@@ -46,6 +46,7 @@ ghumne:घूमने ghoomne:घूमने bazar:बाज़ार bazaar:�
 samjh:समझ samjhao:समझाओ badiya:बढ़िया badhiya:बढ़िया
 karwa:करवा doge:दोगे dogi:दोगी dunga:दूँगा dungi:दूँगी bhejunga:भेजूँगा bhejungi:भेजूँगी
 ruko:रुको
+ladka:लड़का ladki:लड़की ladke:लड़के ladkiyan:लड़कियाँ bevakoof:बेवकूफ़ samajhdar:समझदार
 kyon:क्यों kyuki:क्योंकि intezar:इंतज़ार
 """.split())
 _words.update(kardo="कर दो", karlo="कर लो", hojayega="हो जाएगा", hojayegi="हो जाएगी")
@@ -103,6 +104,8 @@ jroor:zaroor jrur:zaroor zarur:zaroor mloge:miloge mlogi:milogi pdhai:padhai pdh
 pdhna:padhna sath:saath wqt:waqt
 pagl:pagal jnti:janti jnte:jante jnta:janta
 glt:galat galath:galat shi:sahi naraaz:naraz khus:khush preshaan:pareshan pareshaan:pareshan
+vo:woh ldka:ladka ldki:ladki ldke:ladke lrka:ladka lrki:ladki bevkuf:bevakoof bewkuf:bevakoof
+bewakoof:bevakoof bevkoof:bevakoof bewkoof:bevakoof bewakuf:bevakoof bevakuf:bevakoof
 ktna:kitna ktni:kitni ktne:kitne kyuuki:kyunki bje:baje btna:batana jrurt:zarurat smjhao:samjhao
 """.split())
 _short.update(chahta="chahta", chhta="chahta", chhti="chahti", chahte="chahte",

@@ -113,6 +113,32 @@ _knowledge = re.compile(
     r"(?:\s+(?P<after>\S+)\s+बारे\s+में)?\s*[?।.!]*")
 
 
+_nouns = {"लड़का": ("boy", "He"), "लड़की": ("girl", "She"), "दोस्त": ("friend", None),
+          "इंसान": ("person", None), "आदमी": ("man", "He"), "औरत": ("woman", "She")}
+_qualities = {"बेवकूफ़": "foolish", "बेवकूफ": "foolish", "अच्छा": "good", "अच्छी": "good",
+              "समझदार": "sensible", "खुश": "happy", "पागल": "crazy", "बड़ा": "big", "बड़ी": "big"}
+
+
+def _description(text):
+    """Translate a complete copular clause; leave unknown words for the provider."""
+    match = re.fullmatch(
+        r"(वह|वो|यह|ये)\s+(?:एक\s+)?(?:(\S+)\s+)?(\S+)\s+(है|था|थी)"
+        r"(?:[,.।!]?\s+((?:तुम|आप)\s+नहीं\s+जान(?:ते|ती)\s+(?:हो|हैं)))?([?!.।]*)", text.strip())
+    if not match:
+        return None
+    subject, adj, noun, tense, tag, punctuation = match.groups()
+    if noun not in _nouns or (adj and adj not in _qualities):
+        return None
+    name, pronoun = _nouns[noun]
+    who = "This" if subject in ("यह", "ये") else pronoun or "That"
+    phrase = (_qualities[adj] + " " if adj else "") + name
+    verb = "is" if tense == "है" else "was"
+    answer = f"{who} {verb} a {phrase}"
+    if tag:
+        return answer + (", don't you know?" if "?" in punctuation else ". You don't know that.")
+    return answer + (punctuation.replace("।", ".") or ".")
+
+
 def translate(text, target):
     global _retry_after
     cloud = uses_cloud(target)
@@ -122,6 +148,9 @@ def translate(text, target):
         lang = "hi" if target == "hi-Latn" else target
         prepared, source = _prepare(text)
         if target == "en":
+            description = _description(prepared)
+            if description:
+                return description
             question = _knowledge.fullmatch(prepared.strip())
             if question and bool(question["before"]) != bool(question["after"]):
                 # Hindi "uske" alone doesn't specify a person's gender.

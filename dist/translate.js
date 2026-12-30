@@ -1,7 +1,7 @@
 'use strict';
 // This unofficial Google endpoint can throttle requests or change its response.
 // Keep the application usable without a connection or consent.
-function createOnlineTranslator(){
+function createOnlineTranslator(onDevice){
  const scripts={hi:/[\u0900-\u097f]/,mr:/[\u0900-\u097f]/,gu:/[\u0a80-\u0aff]/,
    ta:/[\u0b80-\u0bff]/,te:/[\u0c00-\u0c7f]/,pa:/[\u0a00-\u0a7f]/,bn:/[\u0980-\u09ff]/};
  const chats=new Map(), queue=[];
@@ -65,7 +65,17 @@ function createOnlineTranslator(){
        // Do not send Cloud messages to a second endpoint on errors or unchanged text.
        if(cloud)return result||null;
        if(result&&result.trim()!==text.trim())return result;
-       if(prepared){text=prepared;source='hi'}
+       if(prepared){
+         text=prepared;
+         source='hi';
+         // Local browser models need Devanagari input, not the sender's profile language.
+         if(onDevice&&target!=='hi'&&target!=='hi-Latn'&&!signal.aborted){
+           try{
+             const local=await onDevice(text,source,target);
+             if(local?.trim()&&local.trim()!==text.trim()&&(!scripts[target]||scripts[target].test(local)))return local;
+           }catch{ /* Keep the approved online fallback available. */ }
+         }
+       }
      }catch{return null}
    }
    const lang=target==='hi-Latn'?'hi':target;

@@ -122,12 +122,17 @@ function renderList(){let q=$('search').value.toLowerCase();let contacts=state.c
    });
  }
 })}
-const online=createOnlineTranslator();
+const online=createOnlineTranslator(async (text,source,target)=>{
+ if(!canTranslatePair(source,target)||source===target)return null;
+ const translator=await browserTranslator(source,target);
+ return translator?translator.translate(text):null;
+});
 function canTranslatePair(source,target){
  return 'Translator' in window && ![source,target].includes('hi-Latn');
 }
 // Hindi profiles can also type English. Known Hinglish phrases are resolved locally first.
 function browserSource(text,source){
+ if(alreadyHinglish(text)||/[\u0900-\u097f]/.test(text)&&!['mr','ne'].includes(source))return 'hi';
  if(source==='hi'&&/[a-z]/i.test(text)&&!/[\u0900-\u097f]/.test(text))return 'en';
  return source;
 }
@@ -149,7 +154,7 @@ function canUseGoogle(message,peer){
 }
 function initialTranslation(message,peer,target){
  const local=localTranslation(message.text,message.lang,target);
- if(local?.status==='phrase'||local?.status==='hinglish'||!/[\p{L}]/u.test(message.text))return local;
+ if(local?.status==='phrase'||local?.status==='hinglish'||local?.status==='english'||!/[\p{L}]/u.test(message.text))return local;
  if(canUseGoogle(message,peer)){
    const text=online.peek(peer.id,message.text,target);
    if(text&&(!state.offlineTranslation||text.trim()!==message.text.trim()))return {text,status:'online'};
@@ -209,6 +214,16 @@ function alreadyHinglish(text){
  return (markers.size>=2||markers.size===1&&words.some(w=>/^(ho|tha|thi|mein|h|hun)$/.test(w)))
    && markers.size*5>=words.length;
 }
+const englishMarkers=new Set(('i am you he she we they your our their his her them my what where when '+
+ 'why how which who do does did have has had is are was were can could would will should '+
+ 'with from for about this that these those know please not want need there on and the').split(' '));
+function alreadyEnglish(text){
+ const body=text.replace(/https?:\/\/\S+|www\.\S+|[@#]\S+/gi,' ');
+ if(/\p{L}/u.test(body.replace(/[a-z]/gi,'')))return false;
+ const words=body.toLowerCase().match(/[a-z]+/g)||[];
+ if(words.some(w=>hindiMarkers.has(w)))return false;
+ return new Set(words.filter(w=>englishMarkers.has(w))).size>=2;
+}
 function localTranslation(text,source,target){
  const chat=chatPhrase(text,target);
  if(chat)return {text:chat,status:'phrase'};
@@ -221,11 +236,25 @@ function localTranslation(text,source,target){
  if(match&&codes.includes(target))return {text:match.lang===target?text:match.row[codes.indexOf(target)],status:'phrase'};
  if(match)source=match.lang||'en';
  if(target==='hi-Latn'&&alreadyHinglish(text))return {text,status:'hinglish'};
+ if(target==='en'&&alreadyEnglish(text))return {text,status:'english'};
  source=browserSource(text,source);
  if(source===target||!/[\p{L}]/u.test(text))return {text,status:'same'};
  return cache.get(JSON.stringify([text,source,target]));
 }
 const preparing=new Map();
+async function browserTranslator(source,target){
+ const pair=source+':'+target,options={sourceLanguage:source,targetLanguage:target};
+ if(!translators.has(pair)){
+   if(!preparing.has(pair)){
+     const ready=Translator.availability(options).then(async status=>{
+       if(status==='available')translators.set(pair,await Translator.create(options));
+     });
+     preparing.set(pair,ready.finally(()=>preparing.delete(pair)));
+   }
+   await preparing.get(pair);
+ }
+ return translators.get(pair);
+}
 const localJobs=new Map();
 let localQueue=Promise.resolve();
 async function translateOnServer(message,target){
@@ -267,19 +296,8 @@ async function getTranslation(message,target,peer){
  if(local)return local;
  source=browserSource(text,source);
  if(canTranslatePair(source,target)){
-   const pair=source+':'+target;
-   const options={sourceLanguage:source,targetLanguage:target};
    try{
-     if(!translators.has(pair)){
-       if(!preparing.has(pair)){
-         const ready=Translator.availability(options).then(async status=>{
-           if(status==='available')translators.set(pair,await Translator.create(options));
-         });
-         preparing.set(pair,ready.finally(()=>preparing.delete(pair)));
-       }
-       await preparing.get(pair);
-     }
-     const translator=translators.get(pair);
+     const translator=await browserTranslator(source,target);
      if(translator){
        const translated=await translator.translate(text);
        if(!translated.trim()||translated.trim()===text.trim())return {text,status:'unavailable'};
@@ -408,7 +426,7 @@ function renderDetails(){const me=viewer(),other=partner();setAvatar($('chat-ava
    other.translateOwn?'Google translation · My messages':other.translationConsent===1?'Translate my messages':'Set up Google translation';
  const available=source!==me.lang&&canTranslatePair(source,me.lang);
  const translatorReady=translators.has(source+':'+me.lang);
- $('enable-translator').hidden=other.onlineTranslation||!available||translatorReady;
+ $('enable-translator').hidden=!available||translatorReady;
  $('translation-mode').innerHTML=svg('info')+(other.onlineTranslation?'Google detects the language of new and older messages in this chat.':
    other.translateOwn?'Your messages translate automatically. Incoming messages need the sender’s approval.':
    other.translationConsent===1?'You can translate your own messages while you wait for approval.':

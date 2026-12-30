@@ -10,6 +10,15 @@ import offline
 
 
 class HinglishTest(unittest.TestCase):
+    def test_descriptions_without_network(self):
+        with patch("translation._try_deep", side_effect=AssertionError), \
+                patch("translation._request", side_effect=AssertionError):
+            self.assertEqual(translation.translate("vo ek bevkuf ldka hai tum nhi janti ho", "en"),
+                             "He is a foolish boy. You don't know that.")
+            self.assertEqual(translation.translate("woh ek samajhdar ldki thi", "en"),
+                             "She was a sensible girl.")
+            self.assertIsNone(translation._description("वह एक अच्छा लड़का है और गाता है"))
+
     def test_mixed_conversation(self):
         for text, expected in [
             ("tum glt ho", "तुम गलत हो"),
