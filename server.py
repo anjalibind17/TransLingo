@@ -78,9 +78,15 @@ def mail_code(address, purpose, code):
 
 def send_email(address, subject, body):
     try:
-        if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+        render = bool(os.environ.get("RENDER_EXTERNAL_HOSTNAME"))
+        if render:
             key = os.environ.get("RESEND_API_KEY")
             sender = os.environ.get("EMAIL_FROM")
+        else:
+            config = tomllib.loads((ROOT / "smtp.toml").read_text(encoding="utf-8-sig"))
+            key = config.get("resend_api_key")
+            sender = config["sender"]
+        if render or key is not None:
             if not key or not sender:
                 raise Error(503, "Email verification is unavailable. Please contact the site owner.")
             payload = {"from": sender, "to": [address], "subject": subject, "text": body}
@@ -91,7 +97,6 @@ def send_email(address, subject, body):
                 if not json.load(response).get("id"):
                     raise Error(503, "Email delivery failed.")
             return
-        config = tomllib.loads((ROOT / "smtp.toml").read_text(encoding="utf-8-sig"))
         message = EmailMessage()
         message["From"] = config["sender"]
         message["To"] = address

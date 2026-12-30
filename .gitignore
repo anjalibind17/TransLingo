@@ -4,6 +4,8 @@ node_modules/
 smtp.toml
 smtp.toml.*
 TransLingo-beta.zip
+TransLingo-PythonAnywhere.zip
+.eu-region
 .env
 .env.*
 .venv/
