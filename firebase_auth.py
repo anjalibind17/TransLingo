@@ -36,7 +36,7 @@ def call(key, method, **data):
     raise server.Error(503, "Email service unavailable. Please try again later.")
 
 
-def authenticate(db, key, action, data):
+def authenticate(database, key, action, data):
     if action not in ("register", "login", "forgot"):
         raise server.Error(400, "Use the email verification or password reset link.")
     email = server.normalize_email(server.field(data, "email", 254))
@@ -54,9 +54,11 @@ def authenticate(db, key, action, data):
         raise server.Error(400, "Check your password length.")
     credentials = dict(email=email, password=password, returnSecureToken=True)
     account = None
+    profile = None
     if action == "register":
         username = server.public_username(data)
         name, lang = server.field(data, "name"), server.language(data)
+        profile = (username, name, lang)
         account = call(key, "signUp", **credentials)
     if not account:
         account = call(key, "signInWithPassword", **credentials)
@@ -68,21 +70,28 @@ def authenticate(db, key, action, data):
         call(key, "sendOobCode", requestType="VERIFY_EMAIL", idToken=token)
         return {"verifyEmail": True}, None
 
+    # Check out a fresh connection only after Firebase network requests finish.
+    with server.connection(database) as db:
+        return start_session(db, user["localId"], email, profile)
+
+
+def start_session(db, subject, email, profile):
     # Bind only to the verified provider ID. Never claim an existing profile by email.
     db.execute("BEGIN IMMEDIATE")
-    row = db.execute("SELECT uid FROM firebase_users WHERE subject=?", (user["localId"],)).fetchone()
+    row = db.execute("SELECT uid FROM firebase_users WHERE subject=?", (subject,)).fetchone()
     if row:
         uid = row[0]
     else:
-        if action != "register":
+        if profile is None:
             return {"needsProfile": True}, None
+        username, name, lang = profile
         uid = "@" + secrets.token_hex(16)
         if not db.execute("INSERT INTO users(id,username,name,lang) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
                           (uid, username, name, lang)).rowcount:
             raise server.Error(409, "Username taken. Choose another username.")
         if not db.execute("INSERT INTO identities VALUES(?,?) ON CONFLICT DO NOTHING", (email, uid)).rowcount:
             raise server.Error(409, "Email already linked. Contact support.")
-        db.execute("INSERT INTO firebase_users VALUES(?,?)", (user["localId"], uid))
+        db.execute("INSERT INTO firebase_users VALUES(?,?)", (subject, uid))
     sid = secrets.token_urlsafe(32)
     db.execute("INSERT INTO sessions VALUES(?,?,?)", (server.digest(sid), uid, time.time() + 3600))
     db.commit()

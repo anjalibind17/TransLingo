@@ -1,5 +1,6 @@
 import os
 import secrets
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -22,11 +23,19 @@ class FirebaseTest(unittest.TestCase):
         host = "test.onrender.com"
         origin = "https://" + host
         app = create_app(host, store, firebase_key="test")
+        with self.assertLogs("postgres_store", level="ERROR") as logged:
+            with self.assertRaises(sqlite3.OperationalError):
+                with store.connect() as db:
+                    db.execute("INSERT INTO users(id,username) VALUES(?,?)", ("private-test-id", None))
+        self.assertIn("stage=insert_users error=NotNullViolation sqlstate=23502", logged.output[0])
+        self.assertNotIn("private-test-id", logged.output[0])
         a, b = app.test_client(), app.test_client()
         self.assertIn(b'data-auth="firebase"', a.get("/", base_url=origin).data)
         server.attempts.clear()
         verified = set()
         def firebase(key, method, **data):
+            stats = store.pool.get_stats()
+            self.assertEqual(stats["pool_available"], stats["pool_size"])
             if method == "lookup":
                 email = data["idToken"]
                 return {"users": [dict(localId=email, email=email, emailVerified=email in verified)]}

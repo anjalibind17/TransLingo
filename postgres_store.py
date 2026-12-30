@@ -1,5 +1,6 @@
 """PostgreSQL storage for a dedicated TransLingo database."""
 from contextlib import contextmanager
+import logging
 import re
 import sqlite3
 
@@ -33,13 +34,23 @@ def query(sql):
 class Connection:
     def __init__(self, conn):
         self.conn = conn
+        self.stage = "initialize"
 
     def execute(self, sql, params=()):
+        # Only record fixed operation labels, never SQL, parameters or exception text.
+        self.stage = "query"
         if sql == "BEGIN IMMEDIATE":
+            self.stage = "write_lock"
             # Serialize writes like the single SQLite writer, including concurrent signups.
             sql = "SELECT pg_advisory_xact_lock(718203)"
         elif sql == "BEGIN":
             sql = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+        elif sql.startswith("SELECT uid FROM firebase_users"):
+            self.stage = "profile_lookup"
+        elif sql.startswith("INSERT INTO "):
+            table = sql.split()[2].split("(")[0]
+            if table in ("users", "identities", "firebase_users", "sessions"):
+                self.stage = "insert_" + table
         if isinstance(params, (list, tuple)):
             params = tuple(int(v) if isinstance(v, bool) else v for v in params)
         return self.conn.execute(query(sql), params)
@@ -50,6 +61,7 @@ class Connection:
         return cursor
 
     def commit(self):
+        self.stage = "commit"
         self.conn.commit()
 
 
@@ -61,10 +73,15 @@ class Postgres:
 
     @contextmanager
     def connect(self):
+        db = None
         try:
             with self.pool.connection() as conn:
-                yield Connection(conn)
+                db = Connection(conn)
+                yield db
         except (psycopg.Error, PoolTimeout) as exc:
+            logging.getLogger(__name__).error(
+                "TransLingo DB stage=%s error=%s sqlstate=%s",
+                db.stage if db else "connect", type(exc).__name__, exc.sqlstate or "none")
             raise sqlite3.OperationalError("Postgres unavailable") from exc
 
     def initialize(self):

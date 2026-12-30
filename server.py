@@ -501,8 +501,7 @@ def connection(database):
 def dispatch(database, action, data, cookie, origin, firebase_key=None):
     if firebase_key and action in ("otp", "register", "login", "forgot", "reset", "recovery"):
         from firebase_auth import authenticate as firebase_login
-        with connection(database) as db:
-            return firebase_login(db, firebase_key, action, data)
+        return firebase_login(database, firebase_key, action, data)
     if action == "otp":
         request_code(data)
         return {}, None
